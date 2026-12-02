@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import FileEventEditor, { type FileEventData } from '../FileEventEditor/FileEventEditor';
 import { usePublishing } from '../FileEventEditor/usePublishing';
-import { retryFailedTargets, type PublishResult } from '../../utils/publish';
+import { publishNeedsRetry, publishStatusLabel, retryFailedTargets, type PublishResult } from '../../utils/publish';
 
 type DescribeUnlinkedFileDialogProps = {
   open: boolean;
@@ -23,18 +23,6 @@ type DescribeUnlinkedFileDialogProps = {
 
 function accepted(result: PublishResult): boolean {
   return result.verdict === 'delivered' || (result.verdict === 'partial' && result.targets.some(target => target.ok));
-}
-
-function retryable(result: PublishResult | undefined): boolean {
-  return result?.verdict === 'partial' || result?.verdict === 'failed';
-}
-
-function resultLabel(result: PublishResult): string {
-  if (result.verdict === 'delivered') return 'Delivered';
-  if (result.verdict === 'disabled') return 'Skipped (publishing disabled)';
-  if (result.verdict === 'partial')
-    return `Partial (${result.targets.filter(target => target.ok).length}/${result.targets.length} relays)`;
-  return 'Failed';
 }
 
 export function DescribeUnlinkedFileDialog({
@@ -56,36 +44,22 @@ export function DescribeUnlinkedFileDialog({
     ingestedEventId.current = publishResult.event.id;
   };
 
-  const publish = async () => {
+  const run = async (fn: () => Promise<PublishResult>, fallback: string) => {
     setPublishing(true);
     setError(undefined);
     try {
-      const publishResult = await publishFileEvent(data);
+      const publishResult = await fn();
       setResult(publishResult);
       await recordAcceptedEvent(publishResult);
       if (publishResult.verdict === 'delivered') onOpenChange(false);
     } catch (publishError) {
-      setError(publishError instanceof Error ? publishError.message : 'Could not publish file metadata.');
+      setError(publishError instanceof Error ? publishError.message : fallback);
     } finally {
       setPublishing(false);
     }
   };
-
-  const retry = async () => {
-    if (!result) return;
-    setPublishing(true);
-    setError(undefined);
-    try {
-      const publishResult = await retryFailedTargets(result);
-      setResult(publishResult);
-      await recordAcceptedEvent(publishResult);
-      if (publishResult.verdict === 'delivered') onOpenChange(false);
-    } catch (publishError) {
-      setError(publishError instanceof Error ? publishError.message : 'Could not retry file metadata.');
-    } finally {
-      setPublishing(false);
-    }
-  };
+  const publish = () => run(() => publishFileEvent(data), 'Could not publish file metadata.');
+  const retry = () => result && run(() => retryFailedTargets(result), 'Could not retry file metadata.');
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -102,7 +76,7 @@ export function DescribeUnlinkedFileDialog({
         )}
         {result && (
           <div className="space-y-1 rounded-lg border p-3 text-sm" role="status">
-            <p>{resultLabel(result)}</p>
+            <p>{publishStatusLabel(result)}</p>
             {result.targets
               .filter(target => !target.ok)
               .map(target => (
@@ -116,13 +90,13 @@ export function DescribeUnlinkedFileDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={publishing}>
             Cancel
           </Button>
-          <Button onClick={retryable(result) ? retry : publish} disabled={publishing}>
+          <Button onClick={result && publishNeedsRetry(result) ? retry : publish} disabled={publishing}>
             {publishing ? (
               <>
                 <Loader2 className="mr-1 h-4 w-4 animate-spin" />
                 Publishing…
               </>
-            ) : retryable(result) ? (
+            ) : result && publishNeedsRetry(result) ? (
               <>
                 <RotateCw className="mr-1 h-4 w-4" />
                 Retry failed

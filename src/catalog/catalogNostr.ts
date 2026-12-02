@@ -4,9 +4,14 @@ import { getOutboxes } from 'applesauce-core/helpers/mailboxes';
 import { mergeRelays, relayPool, requestComplete } from '../nostr/core';
 import type { AdditionalPubkey, Catalog } from './catalog';
 
-export const CATALOG_EVENT_KINDS = [
+const CATALOG_EVENT_KINDS = [
   1, 20, 21, 22, 1063, 5128, 15128, 30563, 31337, 34128, 34235, 34236, 35128,
 ] as const;
+
+const fetchEvents = (relayUrl: string, filter: Filter) =>
+  firstValueFrom(requestComplete(relayUrl, [filter]).pipe(toArray()));
+const authorPages = (relayUrl: string, author: string) => ({ until, limit }: { until?: number; limit: number }) =>
+  fetchEvents(relayUrl, { authors: [author], kinds: [...CATALOG_EVENT_KINDS], limit, until });
 
 /**
  * Both the in-thread catalog and the worker client expose these two methods with the
@@ -18,10 +23,7 @@ type EventSyncTarget = Pick<Catalog, 'syncAuthoredEvents' | 'syncAdditionalEvent
 export async function syncAuthoredEventsFromRelays(catalog: EventSyncTarget, pubkey: string, relayUrls: string[]) {
   for (const relayUrl of mergeRelays(relayUrls)) {
     try {
-      await catalog.syncAuthoredEvents(pubkey, relayUrl, async ({ until, limit }) => {
-        const filter: Filter = { authors: [pubkey], kinds: [...CATALOG_EVENT_KINDS], limit, until };
-        return firstValueFrom(requestComplete(relayUrl, [filter]).pipe(toArray()));
-      });
+      await catalog.syncAuthoredEvents(pubkey, relayUrl, authorPages(relayUrl, pubkey));
     } catch {
       // The catalog records the per-relay error and continues with the remaining relays.
     }
@@ -56,15 +58,7 @@ export async function syncAdditionalPubkeyFromRelays(
         ownerPubkey,
         source.pubkey,
         relayUrl,
-        async ({ until, limit }) => {
-          const filter: Filter = {
-            authors: [source.pubkey],
-            kinds: [...CATALOG_EVENT_KINDS],
-            limit,
-            until,
-          };
-          return firstValueFrom(requestComplete(relayUrl, [filter]).pipe(toArray()));
-        },
+        authorPages(relayUrl, source.pubkey),
         serverUrls
       );
     } catch {
@@ -90,10 +84,9 @@ function newestOfKind(events: NostrEvent[], kind: number) {
 export async function syncReverseLookupsFromRelays(catalog: EventSyncTarget, pubkey: string, relayUrls: string[]) {
   for (const relayUrl of mergeRelays(relayUrls)) {
     try {
-      await catalog.syncReverseLookups(pubkey, relayUrl, async hashes => {
-        const filter: Filter = { '#x': hashes, kinds: [...CATALOG_EVENT_KINDS], limit: 500 };
-        return firstValueFrom(requestComplete(relayUrl, [filter]).pipe(toArray()));
-      });
+      await catalog.syncReverseLookups(pubkey, relayUrl, hashes =>
+        fetchEvents(relayUrl, { '#x': hashes, kinds: [...CATALOG_EVENT_KINDS], limit: 500 })
+      );
     } catch {
       // The catalog records the per-relay error and continues with the remaining relays.
     }

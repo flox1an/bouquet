@@ -1,4 +1,3 @@
-import { BlobDescriptor } from 'blossom-client-sdk';
 import { fromFile } from '@catamphetamine/id3js/browser';
 
 type ID3TagV2 = {
@@ -13,7 +12,6 @@ export interface ImageValue {
   data: null | ArrayBuffer;
 }
 
-export type AudioBlob = BlobDescriptor & { id3?: ID3Tag };
 
 export interface ID3Tag {
   artist?: string;
@@ -132,14 +130,6 @@ function resizeImage(imageBlobUrl: string, maxWidth: number, maxHeight: number):
   });
 }
 
-export const getCachedId3Tag = async (blobHash: string): Promise<ID3Tag | undefined> => {
-  try {
-    const db = await openIndexedDB();
-    return (await getID3TagFromDB(db, blobHash)) ?? undefined;
-  } catch {
-    return undefined;
-  }
-};
 
 const ID3_HEADER_BYTES = 10;
 const MAX_ID3_TAG_BYTES = 8 * 1024 * 1024;

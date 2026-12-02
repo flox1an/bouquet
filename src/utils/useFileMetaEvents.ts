@@ -17,7 +17,6 @@ export const KIND_VIDEO_HORIZONTAL = 34235;
 export const KIND_VIDEO_VERTICAL = 34236;
 export const KIND_AUDIO = 31337;
 
-export { groupEventsByHash } from './fileMetaEventIndex';
 
 const useFileMetaEventsByHash = () => {
   const { user } = useNostr();

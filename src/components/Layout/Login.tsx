@@ -10,6 +10,13 @@ import { QRCodeLogin } from './QRCodeLogin';
 
 type LoginMethod = 'extension' | 'qr' | 'bunker' | 'nsec';
 
+const tabs: { id: LoginMethod; label: string }[] = [
+  { id: 'extension', label: 'Extension' },
+  { id: 'qr', label: 'QR code' },
+  { id: 'bunker', label: 'Signer' },
+  { id: 'nsec', label: 'Key' },
+];
+
 const Login: React.FC = () => {
   const { loginWithExtension, loginWithBunker, loginWithNsec } = useCurrentUser();
   const [, setAutoLogin] = useLocalStorageState('autologin', { defaultValue: false });
@@ -24,65 +31,24 @@ const Login: React.FC = () => {
   const handleQrLogin = useCallback(() => setAutoLogin(true), [setAutoLogin]);
   const handleQrError = useCallback((err: string) => setError(`Couldn't log in with QR code: ${err}`), []);
 
-  const handleExtensionLogin = async () => {
+  const attempt = async (what: string, fn: () => Promise<void>, auto: boolean) => {
     setError(null);
     setLoading(true);
     try {
-      await loginWithExtension();
-      setAutoLogin(true);
+      await fn();
+      setAutoLogin(auto);
     } catch (err) {
-      if (err instanceof ExtensionMissingError) {
-        setError('No browser extension found. Install Alby, nos2x, or another Nostr signer extension.');
-      } else {
-        setError(`Couldn't log in with browser extension: ${err instanceof Error ? err.message : 'unknown error'}`);
-      }
+      setError(what === 'browser extension' && err instanceof ExtensionMissingError
+        ? 'No browser extension found. Install Alby, nos2x, or another Nostr signer extension.'
+        : `Couldn't log in with ${what}: ${err instanceof Error ? err.message : 'unknown error'}`);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleBunkerLogin = async () => {
-    if (!bunkerUri.trim()) {
-      setError('Paste a bunker:// connection string');
-      return;
-    }
-
-    setError(null);
-    setLoading(true);
-    try {
-      await loginWithBunker(bunkerUri);
-      setAutoLogin(true);
-    } catch (err) {
-      setError(`Couldn't log in with remote signer: ${err instanceof Error ? err.message : 'unknown error'}`);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleNsecLogin = async () => {
-    if (!nsecKey.trim()) {
-      setError('Paste your private key');
-      return;
-    }
-
-    setError(null);
-    setLoading(true);
-    try {
-      await loginWithNsec(nsecKey);
-      setAutoLogin(false);
-    } catch (err) {
-      setError(`Couldn't log in with private key: ${err instanceof Error ? err.message : 'unknown error'}`);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const tabs: { id: LoginMethod; label: string }[] = [
-    { id: 'extension', label: 'Extension' },
-    { id: 'qr', label: 'QR code' },
-    { id: 'bunker', label: 'Signer' },
-    { id: 'nsec', label: 'Key' },
-  ];
+  const handleExtensionLogin = () => attempt('browser extension', loginWithExtension, true);
+  const handleBunkerLogin = () => attempt('remote signer', () => loginWithBunker(bunkerUri), true);
+  const handleNsecLogin = () => attempt('private key', () => loginWithNsec(nsecKey), false);
 
   const selectTab = (id: LoginMethod) => {
     setActiveTab(id);

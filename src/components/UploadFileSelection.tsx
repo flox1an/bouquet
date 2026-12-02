@@ -1,9 +1,8 @@
 import { Upload, AlertTriangle, Server as ServerIcon, Trash2 } from 'lucide-react';
-import React, { ChangeEvent, DragEvent, useMemo, useRef, useState } from 'react';
+import React, { ChangeEvent, DragEvent, useRef, useState } from 'react';
 import CheckBox from './CheckBox/CheckBox';
 import { Server } from '../utils/useUserServers';
 import { formatFileSize } from '../utils/utils';
-import { useServerInfo } from '../utils/useServerInfo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -11,7 +10,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 
 type ResizeOptionType = {
   name: string;
-  format?: string;
   width?: number;
   height?: number;
 };
@@ -19,8 +17,6 @@ type ResizeOptionType = {
 export const ResizeOptions: ResizeOptionType[] = [
   {
     name: 'Original image',
-    width: undefined,
-    height: undefined,
   },
   {
     name: 'max. 1080x1080 pixels',
@@ -52,12 +48,8 @@ type UploadFileSelectionProps = {
   setCleanPrivateData: React.Dispatch<React.SetStateAction<boolean>>;
   imageResize: number;
   setImageResize: React.Dispatch<React.SetStateAction<number>>;
-  transfers: { [key: string]: { enabled: boolean; transferred: number; size: number; rate: number } };
-  setTransfers: React.Dispatch<
-    React.SetStateAction<{
-      [key: string]: TransferStats;
-    }>
-  >;
+  transfers: Record<string, TransferStats>;
+  setTransfers: React.Dispatch<React.SetStateAction<Record<string, TransferStats>>>;
   upload: () => void;
 };
 
@@ -76,36 +68,31 @@ const UploadFileSelection: React.FC<UploadFileSelectionProps> = ({
   upload,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const { serverInfo } = useServerInfo();
   const [isDragging, setIsDragging] = useState(false);
 
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    if (uploadBusy) return;
-
-    const selectedFiles = event.target.files;
-    if (selectedFiles && selectedFiles.length > 0) {
-      const newFiles = Array.from(selectedFiles);
+  const addFiles = (list: FileList | null | undefined) => {
+    if (list && list.length > 0) {
+      const newFiles = Array.from(list);
       setFiles(prevFiles => [...prevFiles, ...newFiles]);
       clearTransfers();
     }
+  };
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    if (uploadBusy) return;
+    addFiles(event.target.files);
   };
 
   const handleDrop = (event: DragEvent<HTMLLabelElement>) => {
     if (uploadBusy) return;
     event.preventDefault();
     setIsDragging(false);
-
-    const droppedFiles = event.dataTransfer?.files;
-    if (droppedFiles && droppedFiles.length > 0) {
-      const newFiles = Array.from(droppedFiles);
-      setFiles(prevFiles => [...prevFiles, ...newFiles]);
-      clearTransfers();
-    }
+    addFiles(event.dataTransfer?.files);
   };
 
-  const sizeOfFilesToUpload = useMemo(() => files.reduce((acc, file) => acc + file.size, 0), [files]);
-  const imagesAreUploaded = useMemo(() => files.some(file => file.type.startsWith('image/')), [files]);
-  const serversEnabledCount = useMemo(() => Object.values(transfers).filter(t => t.enabled).length, [transfers]);
+  const sizeOfFilesToUpload = files.reduce((acc, file) => acc + file.size, 0);
+  const imagesAreUploaded = files.some(file => file.type.startsWith('image/'));
+  const serversEnabledCount = Object.values(transfers).filter(t => t.enabled).length;
 
   return (
     <>
@@ -151,7 +138,7 @@ const UploadFileSelection: React.FC<UploadFileSelectionProps> = ({
                 }
               >
                 <ServerIcon className="w-6" aria-hidden="true" />
-                {s.name} <Badge variant="secondary">{serverInfo[s.name].type}</Badge>
+                {s.name} <Badge variant="secondary">{s.type}</Badge>
               </CheckBox>
             ))}
           </div>
@@ -164,7 +151,7 @@ const UploadFileSelection: React.FC<UploadFileSelectionProps> = ({
                 name="cleanData"
                 disabled={uploadBusy}
                 checked={cleanPrivateData}
-                setChecked={c => setCleanPrivateData(c)}
+                setChecked={setCleanPrivateData}
               >
                 Clean private data in images (EXIF)
               </CheckBox>

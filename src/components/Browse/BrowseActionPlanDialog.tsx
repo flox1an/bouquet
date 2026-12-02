@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
-import { formatFileSize } from '../../utils/utils';
+import { formatFileSize, plural } from '../../utils/utils';
 import { normalizeServerUrl } from '../../catalog/catalog';
 import { getCatalogClient } from '../../catalog/catalogClient';
 import {
@@ -350,11 +350,11 @@ export function BrowseActionPlanDialog({
     running: 'In progress',
     pending: 'Not started',
   };
-  const fileCount = `${targetHashes.length} file${targetHashes.length === 1 ? '' : 's'}`;
-  const itemCount = `${allowedPlans.length} item${allowedPlans.length === 1 ? '' : 's'}`;
+  const fileCount = plural(targetHashes.length, 'file');
+  const itemCount = plural(allowedPlans.length, 'item');
   const reviewingCopy =
     action === 'delete'
-      ? `${fileCount} from ${itemCount} will be deleted from ${deleteServerBreakdown.length} server${deleteServerBreakdown.length === 1 ? '' : 's'}. This cannot be undone.`
+      ? `${fileCount} from ${itemCount} will be deleted from ${plural(deleteServerBreakdown.length, 'server')}. This cannot be undone.`
       : destination === undefined
         ? 'Choose a destination server to see what would be copied.'
         : destination.virtual
@@ -363,7 +363,7 @@ export function BrowseActionPlanDialog({
             : `${gapCount} missing file cop${gapCount === 1 ? 'y' : 'ies'} will be filled in across your servers.`
           : gapCount === 0
             ? `${destination.name} already holds every file of the selected item${allowedPlans.length === 1 ? '' : 's'}. Nothing to copy.`
-            : `${gapCount} file${gapCount === 1 ? '' : 's'} missing on ${destination.name} will be copied there.`;
+            : `${plural(gapCount, 'file')} missing on ${destination.name} will be copied there.`;
 
   return (
     <Dialog open={open} onOpenChange={next => !next && phase !== 'running' && closeDialog()}>
@@ -428,7 +428,7 @@ export function BrowseActionPlanDialog({
                   >
                     <span className="truncate font-medium">{server.serverName}</span>
                     <span className="shrink-0 text-muted-foreground">
-                      {server.count} file{server.count === 1 ? '' : 's'} · {formatFileSize(server.size)}
+                      {plural(server.count, 'file')} · {formatFileSize(server.size)}
                     </span>
                   </div>
                 ))}
@@ -438,7 +438,7 @@ export function BrowseActionPlanDialog({
               <div className="flex items-start gap-2 rounded border border-warning/40 bg-warning/10 px-2 py-1.5 text-xs text-warning">
                 <CircleSlash className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
                 <p>
-                  {hashesOnNoServer.length} file{hashesOnNoServer.length === 1 ? '' : 's'} not found on any known
+                  {plural(hashesOnNoServer.length, 'file')} not found on any known
                   server already — nothing to delete there.
                 </p>
               </div>
@@ -471,7 +471,7 @@ export function BrowseActionPlanDialog({
                   <div key={allowed.assetId} className="rounded border bg-muted/10 px-2 py-1.5 text-xs">
                     <p className="truncate font-medium">{allowed.title}</p>
                     <p className="text-muted-foreground">
-                      {allowed.targets.length === 1 ? '1 file' : `${allowed.targets.length} files`}
+                      {plural(allowed.targets.length, 'file')}
                     </p>
                   </div>
                 ))}

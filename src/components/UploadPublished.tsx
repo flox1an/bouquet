@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import { FileEventData } from './FileEventEditor/FileEventEditor';
 import type { NostrEvent } from 'nostr-tools';
 import { KIND_AUDIO, KIND_FILE_META, KIND_VIDEO_HORIZONTAL, KIND_VIDEO_VERTICAL } from '../utils/useFileMetaEvents';
@@ -8,7 +8,7 @@ import { Link, Loader2, RotateCw } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import type { PublishResult } from '../utils/publish';
+import { publishNeedsRetry, publishStatusLabel, type PublishResult } from '../utils/publish';
 
 type EventVisModel = {
   id: string;
@@ -21,13 +21,8 @@ type EventVisModel = {
   content?: string;
 };
 
-const getValueByTag = (tags: string[][], tagName: string, key?: string): string | undefined => {
-  let tagValue = tags.find(tag => tag[0] === tagName);
-  if (key) {
-    tagValue = tags.find(tag => tag[0] === tagName && tag[2] === key);
-  }
-  return tagValue ? tagValue[1] : undefined;
-};
+const getValueByTag = (tags: string[][], tagName: string, key?: string): string | undefined =>
+  tags.find(tag => tag[0] === tagName && (!key || tag[2] === key))?.[1];
 
 const getEventDataByKind = (event: NostrEvent): EventVisModel | undefined => {
   if (!event.id || !event.pubkey) return;
@@ -36,28 +31,19 @@ const getEventDataByKind = (event: NostrEvent): EventVisModel | undefined => {
     kind: event.kind,
     author: event.pubkey,
   });
-  if (event.kind == KIND_FILE_META) {
+  const base = { id: event.id, nevent };
+  if (event.kind == KIND_FILE_META || event.kind == KIND_VIDEO_HORIZONTAL || event.kind == KIND_VIDEO_VERTICAL) {
+    const isFile = event.kind == KIND_FILE_META;
     return {
-      id: event.id,
-      nevent,
-      type: 'file',
+      ...base,
+      type: isFile ? 'file' : 'video',
       thumbnail: getValueByTag(event.tags, 'thumb') || getValueByTag(event.tags, 'image'),
       title: getValueByTag(event.tags, 'title'),
-      content: getValueByTag(event.tags, 'summary'),
-    };
-  } else if (event.kind == KIND_VIDEO_HORIZONTAL || event.kind == KIND_VIDEO_VERTICAL) {
-    return {
-      id: event.id,
-      nevent,
-      type: 'video',
-      thumbnail: getValueByTag(event.tags, 'thumb') || getValueByTag(event.tags, 'image'),
-      title: getValueByTag(event.tags, 'title'),
-      content: getValueByTag(event.tags, 'content'),
+      content: getValueByTag(event.tags, isFile ? 'summary' : 'content'),
     };
   } else if (event.kind == KIND_AUDIO) {
     return {
-      id: event.id,
-      nevent,
+      ...base,
       type: 'audio',
       thumbnail: getValueByTag(event.tags, 'cover'),
       title: getValueByTag(event.tags, 'title') || getValueByTag(event.tags, 'subject'),
@@ -69,7 +55,7 @@ const getEventDataByKind = (event: NostrEvent): EventVisModel | undefined => {
 };
 
 const FileEvent = ({ event }: { event: NostrEvent }) => {
-  const data = useMemo(() => getEventDataByKind(event), [event]);
+  const data = getEventDataByKind(event);
 
   return (
     data && (
@@ -78,7 +64,7 @@ const FileEvent = ({ event }: { event: NostrEvent }) => {
           <img
             width={128}
             height={128}
-            src={getProxyUrl(data.thumbnail, 600)}
+            src={getProxyUrl(data.thumbnail)}
             className="w-full"
             alt=""
           />
@@ -126,21 +112,11 @@ export type FileEventPublishState = FileEventData & { publishOutcomes?: PublishO
 const KIND_LABEL: Record<PublishJobKind, string> = { file: 'File post', audio: 'Audio post', video: 'Video post' };
 
 function isRetryable(outcome: PublishOutcome): boolean {
-  return 'error' in outcome || outcome.result.verdict === 'failed' || outcome.result.verdict === 'partial';
+  return 'error' in outcome || publishNeedsRetry(outcome.result);
 }
 
 function outcomeStatusLabel(outcome: PublishOutcome): string {
-  if ('error' in outcome) return `Signing failed: ${outcome.error}`;
-  switch (outcome.result.verdict) {
-    case 'delivered':
-      return 'Delivered';
-    case 'disabled':
-      return 'Skipped (publishing disabled)';
-    case 'partial':
-      return `Partial (${outcome.result.targets.filter(t => t.ok).length}/${outcome.result.targets.length} relays)`;
-    case 'failed':
-      return 'Failed';
-  }
+  return 'error' in outcome ? `Signing failed: ${outcome.error}` : publishStatusLabel(outcome.result);
 }
 
 function statusClassName(outcome: PublishOutcome): string {
@@ -165,23 +141,16 @@ const UploadPublished: React.FC<{
 }> = ({ fileEventsToPublish, onRetry, retryingKey }) => {
   const navigate = useNavigate();
 
-  const allEvents = useMemo(
-    () =>
-      fileEventsToPublish.flatMap(fe =>
-        (fe.publishOutcomes ?? [])
-          .filter(
-            (outcome): outcome is { kind: PublishJobKind; result: PublishResult } =>
-              !('error' in outcome) && (outcome.result.verdict === 'delivered' || outcome.result.verdict === 'partial')
-          )
-          .map(outcome => outcome.result.event)
-      ),
-    [fileEventsToPublish]
+  const allEvents = fileEventsToPublish.flatMap(fe =>
+    (fe.publishOutcomes ?? [])
+      .filter(
+        (outcome): outcome is { kind: PublishJobKind; result: PublishResult } =>
+          !('error' in outcome) && (outcome.result.verdict === 'delivered' || outcome.result.verdict === 'partial')
+      )
+      .map(outcome => outcome.result.event)
   );
-  const filesWithOutcomes = useMemo(
-    () => fileEventsToPublish.filter(fe => (fe.publishOutcomes ?? []).length > 0),
-    [fileEventsToPublish]
-  );
-  const allOutcomes = useMemo(() => filesWithOutcomes.flatMap(fe => fe.publishOutcomes ?? []), [filesWithOutcomes]);
+  const filesWithOutcomes = fileEventsToPublish.filter(fe => (fe.publishOutcomes ?? []).length > 0);
+  const allOutcomes = filesWithOutcomes.flatMap(fe => fe.publishOutcomes ?? []);
   const everyPublishFailed =
     allOutcomes.length > 0 && allOutcomes.every(outcome => 'error' in outcome || outcome.result.verdict === 'failed');
 

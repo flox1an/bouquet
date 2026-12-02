@@ -3,9 +3,8 @@ import { useQueries } from '@tanstack/react-query';
 import pLimit from 'p-limit';
 import { BlobDescriptor } from 'blossom-client-sdk';
 import { useNostr } from '../utils/nostr';
-import { nip19 } from 'nostr-tools';
 import { Server, useUserServers } from './useUserServers';
-import { mediaServer } from './server';
+import { mediaServer, type ServerListProgress } from './server';
 import { rescanCatalog } from '../catalog/rescan';
 import { getCatalogClient } from '../catalog/catalogClient';
 import { fetchHlsPlaylist } from '../catalog/enrichmentFetch';
@@ -18,15 +17,10 @@ export interface ServerInfo extends Server {
   isLoading: boolean;
   isError: boolean;
   blobs?: BlobDescriptor[];
-  features: { mirror?: boolean };
 }
 
 type BlobDictionary = {
   [key: string]: { blob: BlobDescriptor; servers: string[] };
-};
-
-type SupportedFeatures = {
-  [key: string]: { mirror?: boolean };
 };
 
 /** Shared by every mount and every run: playlist expansion is worker-bound, and the
@@ -71,26 +65,25 @@ const catalogSyncKeyFor = (
 export const useServerInfo = () => {
   const { servers } = useUserServers();
   const { user, signEventTemplate } = useNostr();
-  const [features, setFeatures] = useState<SupportedFeatures>({});
   const [rescanCount, setRescanCount] = useState(0);
 
-  const pubkey = user?.npub && (nip19.decode(user?.npub).data as string); // TODO validate type
+  const pubkey = user?.pubkey;
+  const ingestProgress = (server: Server) => (progress: ServerListProgress) =>
+    getCatalogClient().ingestServerList(pubkey!, {
+      server: { url: server.url, type: server.type },
+      blobs: progress.blobs,
+      cursor: progress.cursor,
+      state: progress.state,
+      error: progress.error,
+      received: progress.received,
+    });
 
   const blobs = useQueries({
     queries: servers.map(server => ({
       queryKey: ['blobs', server.name],
       queryFn: async () => {
         const protocol = mediaServer(server);
-        return protocol.list(pubkey!, signEventTemplate, progress =>
-          getCatalogClient().ingestServerList(pubkey!, {
-            server: { url: server.url, type: server.type },
-            blobs: progress.blobs,
-            cursor: progress.cursor,
-            state: progress.state,
-            error: progress.error,
-            received: progress.received,
-          })
-        );
+        return protocol.list(pubkey!, signEventTemplate, ingestProgress(server));
       },
       enabled: !!pubkey && servers.length > 0,
       staleTime: Infinity,
@@ -161,10 +154,6 @@ export const useServerInfo = () => {
     })();
   }, [catalogSyncKey, pubkey]);
 
-  const setMirrorSupported = (serverName: string, supported: boolean) => {
-    setFeatures(f => ({ ...f, [serverName]: { ...f[serverName], mirror: supported } }));
-  };
-
   const serverInfo = useMemo(() => {
     const info: { [key: string]: ServerInfo } = {};
     servers.forEach((server, sx) => {
@@ -177,11 +166,10 @@ export const useServerInfo = () => {
         count: blobs[sx].data?.length || 0,
         size: blobs[sx].data?.reduce((acc, blob) => acc + blob.size, 0) || 0,
         lastChange: blobs[sx].data?.reduce((acc, blob) => Math.max(acc, blob.uploaded), 0) || 0,
-        features: features[server.name] || {},
       };
     });
     return info;
-  }, [servers, blobs, features]);
+  }, [servers, blobs]);
 
   const allServersAggregation = useMemo(() => {
     const serversInfos = Object.values(serverInfo);
@@ -197,7 +185,6 @@ export const useServerInfo = () => {
       url: 'all',
       blobs: [],
       type: 'blossom',
-      features: {},
     };
     const allInfo = serversInfos.reduce(
       (acc, server) => ({
@@ -236,22 +223,19 @@ export const useServerInfo = () => {
     return dict;
   }, [servers, serverInfo]);
 
+  const knownServersFor = useCallback(
+    (sha256: string | undefined) => (sha256 ? (distribution[sha256]?.servers ?? []) : []),
+    [distribution]
+  );
+  const configuredServers = useMemo(() => Object.values(allServersAggregation).filter(s => !s.virtual), [allServersAggregation]);
+
   const rescan = async () => {
     const catalog = getCatalogClient();
     await rescanCatalog(catalog, {
       pubkey: pubkey!,
       servers: servers.map(server => ({ url: server.url, type: server.type, name: server.name })),
       list: server =>
-        mediaServer(server).list(pubkey!, signEventTemplate, progress =>
-          catalog.ingestServerList(pubkey!, {
-            server: { url: server.url, type: server.type },
-            blobs: progress.blobs,
-            cursor: progress.cursor,
-            state: progress.state,
-            error: progress.error,
-            received: progress.received,
-          })
-        ),
+        mediaServer(server).list(pubkey!, signEventTemplate, ingestProgress(server)),
     });
     // Refresh the live react-query caches from the servers, then announce so the
     // playlist-expansion effect re-runs against the fully re-ingested catalog.
@@ -260,5 +244,5 @@ export const useServerInfo = () => {
     setRescanCount(count => count + 1);
   };
 
-  return { serverInfo: allServersAggregation, distribution, setMirrorSupported, rescan };
+  return { serverInfo: allServersAggregation, distribution, knownServersFor, configuredServers, rescan };
 };

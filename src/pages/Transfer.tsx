@@ -11,14 +11,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { formatFileSize } from '../utils/utils';
 import BlobList from '../components/BlobList/BlobList';
 import { useNavigate, useParams } from 'react-router-dom';
-import { transferBlob, TransferPhase } from '../utils/transfer';
+import { ingestOnComplete, transferBlob, TransferPhase } from '../utils/transfer';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { getCatalogClient } from '../catalog/catalogClient';
 import ServerListPopup from '../components/ServerListPopup';
-import { useUserServers, type Server } from '../utils/useUserServers';
+import { useUserServers } from '../utils/useUserServers';
 import { mediaServer } from '../utils/server';
 import { runTasks } from '../utils/run';
 import { formatTransferError } from '../utils/upload';
@@ -34,7 +33,6 @@ type TransferStatus = {
     uploaded?: number;
     rate?: number;
     downloaded?: number;
-    retries?: number;
   };
 };
 
@@ -62,6 +60,11 @@ const FileSummary = ({ sha256, type, size }: { sha256: string; type?: string; si
 );
 
 const getPercent = (value: number, max: number) => (max > 0 ? Math.min(100, Math.round((value / max) * 100)) : 0);
+
+const missingOn = (source: BlobDescriptor[], target: BlobDescriptor[] = []) => {
+  const hashes = new Set(target.map(blob => blob.sha256));
+  return source.filter(blob => !hashes.has(blob.sha256));
+};
 
 const SyncMeter = ({ label, value, max }: { label: string; value: number; max: number }) => {
   const percent = getPercent(value, max);
@@ -95,7 +98,7 @@ export const Transfer = () => {
   const { source } = useParams();
   const [transferSource, setTransferSource] = useState(source);
   const navigate = useNavigate();
-  const { serverInfo, rescan } = useServerInfo();
+  const { serverInfo, configuredServers, rescan } = useServerInfo();
   const [refreshing, setRefreshing] = useState(false);
   const { storeUserServers } = useUserServers();
   const [isServerListDialogOpen, setIsServerListDialogOpen] = useState(false);
@@ -130,9 +133,7 @@ export const Transfer = () => {
       const sourceServer = serverInfo[transferSource];
       const targetServer = serverInfo[transferTarget];
       if (!sourceServer || !targetServer) return [];
-      const sourceBlobs = sourceServer.blobs;
-      const targetBlobs = targetServer.blobs;
-      return sourceBlobs?.filter(src => targetBlobs?.find(tgt => tgt.sha256 == src.sha256) == undefined) || [];
+      return missingOn(sourceServer.blobs ?? [], targetServer.blobs);
     }
     return [];
   }, [serverInfo, transferSource, transferTarget]);
@@ -155,7 +156,7 @@ export const Transfer = () => {
     const targetBlobs = targetServer.blobs;
     if (!sourceBlobs) return undefined;
 
-    const missingCount = sourceBlobs.filter(src => !targetBlobs?.find(tgt => tgt.sha256 === src.sha256)).length;
+    const missingCount = missingOn(sourceBlobs, targetBlobs).length;
 
     if (missingCount === 0) {
       return 'No files to copy';
@@ -188,7 +189,6 @@ export const Transfer = () => {
             uploaded: 0,
             rate: 0,
             downloaded: 0,
-            retries: 0,
           },
         }));
 
@@ -226,17 +226,7 @@ export const Transfer = () => {
                   },
                 }));
               },
-              onCompleted: (blob, method) => {
-                if (!user?.pubkey) return;
-                return getCatalogClient()
-                  .ingestUpload(
-                    user.pubkey,
-                    { url: serverInfo[targetServer].url, type: serverInfo[targetServer].type },
-                    blob,
-                    method === 'mirror'
-                  )
-                  .catch(() => undefined);
-              },
+              onCompleted: ingestOnComplete(user?.pubkey, serverInfo[targetServer]),
             }
           );
           setTransferLog(ts => ({
@@ -275,7 +265,7 @@ export const Transfer = () => {
           ? ts
           : {
               ...ts,
-              [blob.sha256]: { sha256: blob.sha256, status: 'cancelled', size: blob.size, type: blob.type, retries: 0 },
+              [blob.sha256]: { sha256: blob.sha256, status: 'cancelled', size: blob.size, type: blob.type },
             }
       );
     }
@@ -299,25 +289,19 @@ export const Transfer = () => {
         } else {
           acc.pending += 1;
         }
-        acc.size += t.status == 'done' ? t.size : 0;
         acc.downloaded += t.downloaded || 0;
         acc.uploaded += t.uploaded || 0;
         return acc;
       },
-      { pending: 0, done: 0, error: 0, size: 0, downloaded: 0, uploaded: 0 }
+      { pending: 0, done: 0, error: 0, downloaded: 0, uploaded: 0 }
     );
     return { ...stats, fullSize: transferJobs?.reduce((acc, b) => acc + b.size, 0) || 0 };
   }, [transferLog, transferJobs]);
 
-  const transferErrors = useMemo(() => Object.values(transferLog).filter(b => b.status == 'error'), [transferLog]);
-  const transferCancelled = useMemo(
-    () => Object.values(transferLog).filter(b => b.status === 'cancelled'),
-    [transferLog]
-  );
-  const transferResumable = useMemo(
-    () => [...transferErrors, ...transferCancelled],
-    [transferErrors, transferCancelled]
-  );
+  const transferResumable = useMemo(() => {
+    const entries = Object.values(transferLog);
+    return [...entries.filter(t => t.status === 'error'), ...entries.filter(t => t.status === 'cancelled')];
+  }, [transferLog]);
   const currentTransfer = useMemo(() => Object.values(transferLog).find(t => t.status === 'pending'), [transferLog]);
   const isTransferComplete = started && Object.keys(transferLog).length > 0 && transferStatus.pending === 0;
 
@@ -329,21 +313,16 @@ export const Transfer = () => {
     />
   );
 
-  const sourceServers = Object.values(serverInfo)
-    .filter(s => !s.virtual)
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const sourceServers = [...configuredServers].sort((a, b) => a.name.localeCompare(b.name));
 
-  const targetServers = Object.values(serverInfo)
+  const targetServers = configuredServers
     .filter(server => mediaServer(server).capabilities.mirror)
     .filter(server => server.name !== transferSource)
-    .filter(server => !server.virtual)
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const hasConfiguredServers = sourceServers.length > 0;
   const hasValidTarget = targetServers.length > 0;
   const hasStaleSource = Boolean(transferSource && !serverInfo[transferSource]);
-
-  const handleSaveServers = (newServers: Server[]) => storeUserServers(newServers);
 
   return (
     <div className="mx-auto flex w-full max-w-[80em] flex-col gap-4 py-1">
@@ -590,8 +569,8 @@ export const Transfer = () => {
       <ServerListPopup
         isOpen={isServerListDialogOpen}
         onClose={() => setIsServerListDialogOpen(false)}
-        onSave={handleSaveServers}
-        initialServers={Object.values(serverInfo).filter(s => !s.virtual)}
+        onSave={storeUserServers}
+        initialServers={configuredServers}
       />
     </div>
   );

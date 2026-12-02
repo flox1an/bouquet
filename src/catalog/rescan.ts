@@ -1,20 +1,8 @@
 import type { BlobDescriptor } from 'blossom-client-sdk';
-import type { CatalogServerType, ServerListState } from './catalog';
+import type { Catalog, CatalogServerType, ServerListState } from './catalog';
 
 /** The Catalog interface a rescan needs - the worker-backed CatalogClient satisfies it too. */
-type RescanCatalog = {
-  reset(): Promise<void>;
-  ingestServerList(
-    pubkey: string,
-    input: {
-      server: { url: string; type: CatalogServerType };
-      blobs?: BlobDescriptor[];
-      state: ServerListState;
-      error?: string;
-      full?: boolean;
-    }
-  ): Promise<void>;
-};
+type RescanCatalog = Pick<Catalog, 'reset' | 'ingestServerList'>;
 
 export type RescanServer = { url: string; type: CatalogServerType; name: string };
 export type RescanReport = {

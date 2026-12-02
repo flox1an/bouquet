@@ -13,7 +13,7 @@ export type ReplicaState = 'present' | 'absent' | 'unauthorized' | 'rate_limited
  * `blob_location` store, so the shape - and the full ReplicaState it can carry -
  * is declared once, here, next to the law that governs it.
  */
-export type BlobLocationSource = 'replica' | 'native-url' | 'server-list' | 'delete';
+type BlobLocationSource = 'replica' | 'native-url' | 'server-list' | 'delete';
 export type BlobLocation = {
   id: string;
   sha256: string;

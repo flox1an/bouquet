@@ -13,7 +13,7 @@ import type { TimelineItem } from './browseConstants';
  */
 const REFRESH_DEBOUNCE_MS = 500;
 
-export type RefreshState = 'idle' | 'projecting' | 'complete' | 'failed';
+type RefreshState = 'idle' | 'projecting' | 'complete' | 'failed';
 
 export function useCatalogRefresh(pubkey: string | undefined) {
   const [items, setItems] = useState<TimelineItem[]>([]);

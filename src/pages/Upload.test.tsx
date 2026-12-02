@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import type * as TransferModule from '../utils/transfer';
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -30,7 +31,8 @@ vi.mock('../components/FileEventEditor/usePublishing', () => ({
     publishVideoEvent: (...args: unknown[]) => mockPublishVideoEvent(...args),
   }),
 }));
-vi.mock('../utils/transfer', () => ({
+vi.mock('../utils/transfer', async importOriginal => ({
+  ...(await importOriginal<typeof TransferModule>()),
   transferBlob: vi.fn().mockResolvedValue({
     sha256: 'thumb123',
     url: 'https://primary.example/thumb.jpg',

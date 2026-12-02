@@ -1,13 +1,13 @@
-import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Checkbox } from '@/components/ui/checkbox';
 import { TimelineThumbnail, type KnownServersFor } from '../TimelineThumbnail';
-import { useNativeUrlAvailabilityCheck } from './useNativeUrlAvailability';
-import { formatDate, formatFileSize } from '../../utils/utils';
+import { useNativeUrlAvailabilityCheck, useOnceAudioVisible } from './useNativeUrlAvailability';
+import { formatDate, formatFileSize, plural } from '../../utils/utils';
 import {
   AVAILABILITY_CLASS,
   AVAILABILITY_ICON,
   AVAILABILITY_LABEL,
+  DATE_LABEL,
   TYPE_ICON,
   type TimelineItem,
 } from './browseConstants';
@@ -36,23 +36,11 @@ export function BrowseListRow({
 }: BrowseListRowProps) {
   useNativeUrlAvailabilityCheck(pubkey, item);
   const Icon = TYPE_ICON[item.displayType];
-  const dateLabel =
-    item.displayDateSource === 'event'
-      ? 'Published'
-      : item.displayDateSource === 'blob-uploaded'
-        ? 'Uploaded'
-        : 'Discovered';
+  const dateLabel = DATE_LABEL[item.displayDateSource] ?? 'Discovered';
   const AvailabilityIcon = AVAILABILITY_ICON[item.availabilityState];
   const availabilityLabel = AVAILABILITY_LABEL[item.availabilityState];
 
-  // Rows mount only near the viewport (the list is virtualized), so mount is
-  // the visibility signal; the id3 cache turns any remount into a no-op.
-  const audioRequested = useRef(false);
-  useEffect(() => {
-    if (audioRequested.current || item.displayType !== 'audio') return;
-    audioRequested.current = true;
-    onAudioVisible();
-  }, [item, onAudioVisible]);
+  useOnceAudioVisible(item, onAudioVisible);
 
   return (
     <div data-asset-id={item.assetId} className="border bg-card p-3 shadow-[3px_3px_0_hsl(var(--border))]">
@@ -115,7 +103,7 @@ export function BrowseListRow({
               <p className="mt-1 line-clamp-2 text-xs text-foreground/80">{item.displaySubtitle}</p>
             )}
             <p className="mt-1 font-mono text-xs text-muted-foreground">
-              {dateLabel} {formatDate(item.displayDate)} · {item.blobCount === 1 ? '1 file' : `${item.blobCount} files`}{' '}
+              {dateLabel} {formatDate(item.displayDate)} · {plural(item.blobCount, 'file')}{' '}
               · {formatFileSize(item.totalBlobSize)}
               {item.unknownBlobSizeCount > 0 && ` · ${item.unknownBlobSizeCount} of unknown size`} ·{' '}
               {item.replicaCount} {item.replicaCount === 1 ? 'copy' : 'copies'}

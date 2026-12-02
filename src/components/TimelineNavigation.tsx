@@ -4,23 +4,23 @@ export type MonthGroup = {
   key: string;
   label: string;
   year: number;
-  month: number;
-  itemCount: number;
 };
 
+export function monthKey(timestamp: number): string {
+  const date = new Date(timestamp);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
 export function groupByMonth<T extends { displayDate: number }>(items: T[]): MonthGroup[] {
-  const groups = new Map<string, { key: string; label: string; year: number; month: number; itemCount: number }>();
+  const groups = new Map<string, MonthGroup>();
   for (const item of items) {
     const d = new Date(item.displayDate);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const key = monthKey(item.displayDate);
     const existing = groups.get(key) ?? {
       key,
       label: `${d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}`,
       year: d.getFullYear(),
-      month: d.getMonth(),
-      itemCount: 0,
     };
-    existing.itemCount += 1;
     groups.set(key, existing);
   }
   return [...groups.values()].sort((a, b) => b.key.localeCompare(a.key));

@@ -12,7 +12,7 @@ import { useUserServers } from '../../utils/useUserServers';
 import { mediaServer } from '../../utils/server';
 import { REPORT_TYPES, buildReportTemplate, type ReportType } from '../../utils/report';
 import { writeRelays } from '@/nostr/core';
-import { publishToRelays, retryFailedTargets, type PublishResult } from '../../utils/publish';
+import { publishNeedsRetry, publishOk, publishToRelays, retryFailedTargets, type PublishResult } from '../../utils/publish';
 
 type ReportDialogProps = {
   open: boolean;
@@ -57,7 +57,7 @@ export function ReportDialog({ open, onOpenChange, hashes, event, signEventTempl
   const failedServerNames = reportServers
     .map(server => server.name)
     .filter(name => serverResults[name] && !serverResults[name].ok);
-  const relayFailed = relayResult ? relayResult.verdict === 'failed' || relayResult.verdict === 'partial' : false;
+  const relayFailed = relayResult ? publishNeedsRetry(relayResult) : false;
   const submitted = signedEvent !== undefined;
   const anyFailure = submitted && (relayFailed || failedServerNames.length > 0);
 
@@ -96,8 +96,7 @@ export function ReportDialog({ open, onOpenChange, hashes, event, signEventTempl
       );
       setServerResults(nextServerResults);
 
-      const relayOk =
-        !nextRelayResult || nextRelayResult.verdict === 'delivered' || nextRelayResult.verdict === 'disabled';
+      const relayOk = !nextRelayResult || publishOk(nextRelayResult);
       const serversOk = reportServers.every(server => nextServerResults[server.name]?.ok);
       if (relayOk && serversOk) onOpenChange(false);
     } catch (error) {

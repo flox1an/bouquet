@@ -49,13 +49,16 @@ export type FileEventData = {
 };
 
 const copyToClipboard = (text: string) => {
-  navigator.clipboard
-    .writeText(text)
-    .then(() => {})
-    .catch(err => {
-      console.error('Failed to copy: ', err);
-    });
+  navigator.clipboard.writeText(text).catch(err => {
+    console.error('Failed to copy: ', err);
+  });
 };
+
+const PUBLISH_OPTIONS = [
+  ['file', 'Publish file metadata event'],
+  ['video', 'Publish video event'],
+  ['audio', 'Publish audio event'],
+] as const;
 
 const FileEventEditor = ({
   fileEventData,
@@ -75,7 +78,7 @@ const FileEventEditor = ({
       createDvmThumbnailRequest(fileEventData);
     }
     if (
-      fileEventData.m?.startsWith('audio/') &&
+      isAudio &&
       !(
         fileEventData.title ||
         fileEventData.artist ||
@@ -123,63 +126,23 @@ const FileEventEditor = ({
           <div className="space-y-4">
             <h3 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">Publish Options</h3>
 
-            {fileEventData.publish.file !== undefined && (
-              <div className="flex items-center gap-3">
+            {PUBLISH_OPTIONS.map(([kind, label]) => fileEventData.publish[kind] !== undefined && (
+              <div key={kind} className="flex items-center gap-3">
                 <Switch
-                  id="publish-file"
-                  checked={fileEventData.publish.file}
-                  onCheckedChange={checked =>
-                    setFileEventData({
-                      ...fileEventData,
-                      publish: { ...fileEventData.publish, file: checked },
-                    })
-                  }
+                  id={`publish-${kind}`}
+                  checked={fileEventData.publish[kind]}
+                  onCheckedChange={checked => setFileEventData({
+                    ...fileEventData,
+                    publish: { ...fileEventData.publish, [kind]: checked },
+                  })}
                 />
-                <Label htmlFor="publish-file" className="cursor-pointer">
-                  Publish file metadata event
-                </Label>
+                <Label htmlFor={`publish-${kind}`} className="cursor-pointer">{label}</Label>
               </div>
-            )}
-
-            {fileEventData.publish.video !== undefined && (
-              <div className="flex items-center gap-3">
-                <Switch
-                  id="publish-video"
-                  checked={fileEventData.publish.video}
-                  onCheckedChange={checked =>
-                    setFileEventData({
-                      ...fileEventData,
-                      publish: { ...fileEventData.publish, video: checked },
-                    })
-                  }
-                />
-                <Label htmlFor="publish-video" className="cursor-pointer">
-                  Publish video event
-                </Label>
-              </div>
-            )}
-
-            {fileEventData.publish.audio !== undefined && (
-              <div className="flex items-center gap-3">
-                <Switch
-                  id="publish-audio"
-                  checked={fileEventData.publish.audio}
-                  onCheckedChange={checked =>
-                    setFileEventData({
-                      ...fileEventData,
-                      publish: { ...fileEventData.publish, audio: checked },
-                    })
-                  }
-                />
-                <Label htmlFor="publish-audio" className="cursor-pointer">
-                  Publish audio event
-                </Label>
-              </div>
-            )}
+            ))}
           </div>
 
           {/* Thumbnail section for video */}
-          {fileEventData.m?.startsWith('video/') && thumbnailRequestEventId && (
+          {isVideo && thumbnailRequestEventId && (
             <div className="w-full lg:w-64 shrink-0">
               {fileEventData.thumbnails && fileEventData.thumbnails.length > 0 ? (
                 <div className="space-y-3">

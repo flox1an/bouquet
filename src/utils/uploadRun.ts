@@ -1,6 +1,6 @@
 import type { AxiosProgressEvent } from 'axios';
 import type { BlobDescriptor, EventTemplate, SignedEvent } from 'blossom-client-sdk';
-import { calculateFileHash } from './blossom';
+import { getBlobSha256 } from 'blossom-client-sdk';
 import { runTasks, type RunResult } from './run';
 import type { Server } from './useUserServers';
 
@@ -36,7 +36,7 @@ export async function uploadFiles(input: {
     tasks,
     async task => {
       const target = input.resolveServer(task.server);
-      const hash = target.capabilities.exists ? await calculateFileHash(task.file) : undefined;
+      const hash = target.capabilities.exists ? await getBlobSha256(task.file) : undefined;
       const existing = hash && target.exists ? await target.exists(hash) : null;
       const descriptor =
         existing ??

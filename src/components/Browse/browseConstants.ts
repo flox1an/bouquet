@@ -4,6 +4,11 @@ import type { TimelineProjection, TimelineSortField } from '../../catalog/catalo
 export type TimelineItem = TimelineProjection;
 export type TypeFilter = 'all' | 'media' | 'website' | TimelineItem['displayType'];
 
+export const DATE_LABEL: Partial<Record<TimelineItem['displayDateSource'], string>> = {
+  event: 'Published',
+  'blob-uploaded': 'Uploaded',
+};
+
 export const TYPE_ICON = {
   image: Image,
   video: Video,

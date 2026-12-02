@@ -7,7 +7,6 @@ import Badge from './Badge';
 import useFileMetaEventsByHash from '../../utils/useFileMetaEvents';
 import { eventKindLabel } from '../../catalog/eventKinds';
 import { extractTimelineEventMetadata } from '../../catalog/timelineMetadata';
-import './BlobList.css';
 import MimeTypeIcon from '../MimeTypeIcon';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';

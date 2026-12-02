@@ -1,25 +1,4 @@
-import type {
-  AdditionalPubkey,
-  BlobRemoval,
-  CatalogServerType,
-  EventPageLoader,
-  CatalogStatus,
-  HlsExpansionLimits,
-  HlsPlaylistLoader,
-  ReverseLookupBatchLoader,
-  ServerListInput,
-} from './catalog';
-import type {
-  AssetReplica,
-  CatalogAction,
-  NativeUrlProbe,
-  ReplicaProbe,
-  ReplicaState,
-  TimelineAssetDetail,
-  TimelineProjection,
-  TimelineQuery,
-} from './advanced';
-import { Catalog, MemoryCatalogStore } from './catalog';
+import type { Catalog } from './catalog';
 
 /**
  * Main-thread handle for the catalog. Every call executes in a worker thread
@@ -74,8 +53,8 @@ export const catalogMethodNames = [
 ] as const satisfies readonly (keyof Catalog)[];
 type CatalogMethodName = (typeof catalogMethodNames)[number];
 
-type ServerRef = { url: string; type: CatalogServerType };
-
+// Worker methods are installed on the prototype below.
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class CatalogClient {
   private nextId = 1;
   private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
@@ -142,154 +121,31 @@ export class CatalogClient {
     return promise;
   }
 
-  ingestServerList(pubkey: string, input: ServerListInput): Promise<void> {
-    return this.call('ingestServerList', pubkey, input) as Promise<void>;
+  static {
+    for (const method of catalogMethodNames) {
+      if (method === 'reset') continue;
+      Object.defineProperty(this.prototype, method, {
+        configurable: true,
+        writable: true,
+        value(this: CatalogClient, ...args: unknown[]) {
+          return this.call(method, ...args);
+        },
+      });
+    }
   }
+
   /** Wipes every catalog record. Resolves once the wipe is durable, then announces
       the change so open views re-query an empty catalog while the rescan refetches. */
   async reset(): Promise<void> {
     await this.call('reset');
     window.dispatchEvent(new Event('bouquet-catalog-changed'));
   }
-  listAdditionalPubkeys(ownerPubkey: string): Promise<AdditionalPubkey[]> {
-    return this.call('listAdditionalPubkeys', ownerPubkey) as Promise<AdditionalPubkey[]>;
-  }
-  addAdditionalPubkey(ownerPubkey: string, source: Omit<AdditionalPubkey, 'addedAt'>): Promise<void> {
-    return this.call('addAdditionalPubkey', ownerPubkey, source) as Promise<void>;
-  }
-  removeAdditionalPubkey(ownerPubkey: string, pubkey: string): Promise<void> {
-    return this.call('removeAdditionalPubkey', ownerPubkey, pubkey) as Promise<void>;
-  }
-  ingestUpload(
-    pubkey: string,
-    server: ServerRef,
-    descriptor: Parameters<Catalog['ingestUpload']>[2],
-    mirrored?: boolean
-  ): Promise<void> {
-    return this.call('ingestUpload', pubkey, server, descriptor, mirrored) as Promise<void>;
-  }
-  recordBlobsRemoved(pubkey: string, removals: BlobRemoval[]): Promise<void> {
-    return this.call('recordBlobsRemoved', pubkey, removals) as Promise<void>;
-  }
-  ingestAuthoredEvents(
-    pubkey: string,
-    events: Parameters<Catalog['ingestAuthoredEvents']>[1],
-    relayUrl: string
-  ): Promise<void> {
-    return this.call('ingestAuthoredEvents', pubkey, events, relayUrl) as Promise<void>;
-  }
-  syncAuthoredEvents(pubkey: string, relayUrl: string, loadPage: EventPageLoader, limit?: number): Promise<void> {
-    return this.call('syncAuthoredEvents', pubkey, relayUrl, loadPage, limit) as Promise<void>;
-  }
-  syncAdditionalEvents(
-    ownerPubkey: string,
-    sourcePubkey: string,
-    relayUrl: string,
-    loadPage: EventPageLoader,
-    serverUrls?: string[],
-    limit?: number
-  ): Promise<void> {
-    return this.call(
-      'syncAdditionalEvents',
-      ownerPubkey,
-      sourcePubkey,
-      relayUrl,
-      loadPage,
-      serverUrls,
-      limit
-    ) as Promise<void>;
-  }
-  syncReverseLookups(
-    pubkey: string,
-    relayUrl: string,
-    loadBatch: ReverseLookupBatchLoader,
-    batchSize?: number,
-    maxHashes?: number
-  ): Promise<void> {
-    return this.call('syncReverseLookups', pubkey, relayUrl, loadBatch, batchSize, maxHashes) as Promise<void>;
-  }
-  enrichHls(
-    pubkey: string,
-    rootSha256: string,
-    loadPlaylist: HlsPlaylistLoader,
-    limits?: HlsExpansionLimits
-  ): Promise<void> {
-    return this.call('enrichHls', pubkey, rootSha256, loadPlaylist, limits) as Promise<void>;
-  }
-  enrichBlobPrefix(
-    pubkey: string,
-    sha256: string,
-    url: string,
-    loadPrefix: Parameters<Catalog['enrichBlobPrefix']>[3],
-    maxBytes?: number,
-    notify?: boolean
-  ): Promise<string | undefined> {
-    return this.call('enrichBlobPrefix', pubkey, sha256, url, loadPrefix, maxBytes, notify) as Promise<
-      string | undefined
-    >;
-  }
-  queryPlaylistHashes(): Promise<string[]> {
-    return this.call('queryPlaylistHashes') as Promise<string[]>;
-  }
-  queryUnidentifiedBlobs(
-    pubkey: string,
-    maxSize?: number,
-    limit?: number
-  ): Promise<Array<{ sha256: string; url: string }>> {
-    return this.call('queryUnidentifiedBlobs', pubkey, maxSize, limit) as Promise<
-      Array<{ sha256: string; url: string }>
-    >;
-  }
-  ingestId3(sha256: string, tags: Parameters<Catalog['ingestId3']>[1]): Promise<void> {
-    return this.call('ingestId3', sha256, tags) as Promise<void>;
-  }
-  getCatalogStatus(pubkey: string): Promise<CatalogStatus | undefined> {
-    return this.call('getCatalogStatus', pubkey) as Promise<CatalogStatus | undefined>;
-  }
-  updateBlobServerMetadata(sha256: string, size?: number, mimeType?: string): Promise<void> {
-    return this.call('updateBlobServerMetadata', sha256, size, mimeType) as Promise<void>;
-  }
-  queryCatalogTimeline(pubkey: string, query?: TimelineQuery): Promise<TimelineProjection[]> {
-    return this.call('queryCatalogTimeline', pubkey, query) as Promise<TimelineProjection[]>;
-  }
-  queryCatalogAssetIds(query: { serverId?: string; hashTerms?: string[] }): Promise<string[]> {
-    return this.call('queryCatalogAssetIds', query) as Promise<string[]>;
-  }
-  getCatalogTimelineAsset(pubkey: string, assetId: string): Promise<TimelineAssetDetail | undefined> {
-    return this.call('getCatalogTimelineAsset', pubkey, assetId) as Promise<TimelineAssetDetail | undefined>;
-  }
-  planCatalogAction(
-    pubkey: string,
-    assetId: string,
-    action: CatalogAction
-  ): Promise<{ allowed: boolean; reason: string; targets: string[] }> {
-    return this.call('planCatalogAction', pubkey, assetId, action) as Promise<{
-      allowed: boolean;
-      reason: string;
-      targets: string[];
-    }>;
-  }
-  getAssetReplicaMap(pubkey: string, assetId: string): Promise<AssetReplica[]> {
-    return this.call('getAssetReplicaMap', pubkey, assetId) as Promise<AssetReplica[]>;
-  }
-  refreshReplicaAvailability(
-    pubkey: string,
-    probe: ReplicaProbe,
-    maxChecks?: number,
-    hashes?: string[],
-    onCheck?: (sha256: string, serverId: string, state: ReplicaState, httpStatus?: number) => void
-  ): Promise<void> {
-    return this.call('refreshReplicaAvailability', pubkey, probe, maxChecks, hashes, onCheck) as Promise<void>;
-  }
-  refreshEventUrlAvailability(
-    pubkey: string,
-    probe: NativeUrlProbe,
-    maxChecks?: number,
-    hashes?: string[]
-  ): Promise<void> {
-    return this.call('refreshEventUrlAvailability', pubkey, probe, maxChecks, hashes) as Promise<void>;
-  }
 }
+
+// The worker methods mirror Catalog's public signatures while reset stays hand-written.
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type, @typescript-eslint/no-unsafe-declaration-merging
+export interface CatalogClient extends Omit<Pick<Catalog, CatalogMethodName>, 'reset'> {}
+
 
 let client: CatalogClient | undefined;
 export function getCatalogClient(): CatalogClient {
@@ -297,5 +153,3 @@ export function getCatalogClient(): CatalogClient {
   return client;
 }
 
-// Re-exported so the legacy in-thread path stays reachable for non-UI code.
-export { Catalog, MemoryCatalogStore };

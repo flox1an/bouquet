@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.1.13 — Internal simplification
+
+- Removed unused code and dependencies and consolidated repeated catalog,
+  publishing, browsing, and transfer logic.
+- Updated vulnerable development dependencies.
+- Existing functionality is intended to remain unchanged.
+
 ## 0.1.11 — Dependency updates
 
 - Updated dependencies within their existing version ranges.

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BlobDescriptor } from 'blossom-client-sdk';
 import { useNostr } from '../utils/nostr';
 import { useServerInfo } from '../utils/useServerInfo';
@@ -11,7 +11,7 @@ import { getBlurhashAndSizeFromFile } from '../utils/blur';
 import UploadFileSelection, { ResizeOptions, TransferStats } from '../components/UploadFileSelection';
 import UploadProgress from '../components/UploadProgress';
 import { extractDomain } from '../utils/utils';
-import { transferBlob } from '../utils/transfer';
+import { ingestOnComplete, transferBlob } from '../utils/transfer';
 import { formatUploadError } from '../utils/upload';
 import { usePublishing } from '../components/FileEventEditor/usePublishing';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -336,29 +336,19 @@ function Upload() {
           servers.map(s => {
             if (s && fileEventData.selectedThumbnail) {
               return transferBlob(fileEventData.selectedThumbnail, serverInfo[s], signEventTemplate, {
-                onCompleted: (blob, method) => {
-                  if (!user?.pubkey) return;
-                  return getCatalogClient()
-                    .ingestUpload(
-                      user.pubkey,
-                      { url: serverInfo[s].url, type: serverInfo[s].type },
-                      blob,
-                      method === 'mirror'
-                    )
-                    .catch(() => undefined);
-                },
+                onCompleted: ingestOnComplete(user?.pubkey, serverInfo[s]),
               });
             }
           })
         )
-      ).filter(t => t !== undefined) as BlobDescriptor[];
+      ).filter(t => t !== undefined);
 
-      return uploadedThumbnails.length > 0 ? uploadedThumbnails[0] : undefined; // TODO do we need multiple thumbsnails?? or server URLs?
+      return uploadedThumbnails[0];
     }
   };
 
-  const publishOne = async (fe: FileEventData, kind: PublishJobKind, persistThumbnailToState: boolean) => {
-    const publishFn = kind === 'file' ? publishFileEvent : kind === 'audio' ? publishAudioEvent : publishVideoEvent;
+  const publishOne = async (fe: FileEventData, kind: PublishJobKind) => {
+    const publishFn = { file: publishFileEvent, audio: publishAudioEvent, video: publishVideoEvent }[kind];
     let dataToPublish: FileEventData = fe;
     let statePatch: Partial<FileEventData> = {};
 
@@ -367,7 +357,7 @@ function Upload() {
       if (selfHosted) {
         const patch = { publishedThumbnail: selfHosted.url, thumbnails: [selfHosted.url] };
         dataToPublish = { ...fe, ...patch };
-        if (persistThumbnailToState) statePatch = patch;
+        if (kind === 'video') statePatch = patch;
       }
     }
 
@@ -395,11 +385,9 @@ function Upload() {
   const publishAll = async () => {
     setUploadBusy(true);
     try {
-      const jobs = fileEventsToPublish.flatMap(fe => [
-        ...(fe.publish.file ? [publishOne(fe, 'file', false)] : []),
-        ...(fe.publish.audio ? [publishOne(fe, 'audio', false)] : []),
-        ...(fe.publish.video ? [publishOne(fe, 'video', true)] : []),
-      ]);
+      const jobs = fileEventsToPublish.flatMap(fe =>
+        (['file', 'audio', 'video'] as const).flatMap(kind => fe.publish[kind] ? [publishOne(fe, kind)] : [])
+      );
       await Promise.all(jobs);
       setUploadStep(3);
     } finally {
@@ -414,7 +402,7 @@ function Upload() {
     setRetryingKey(`${fileX}:${kind}`);
     try {
       if (!outcome || 'error' in outcome) {
-        await publishOne(fe, kind, kind === 'video');
+        await publishOne(fe, kind);
         return;
       }
       const updated = await retryFailedTargets(outcome.result);
@@ -433,13 +421,9 @@ function Upload() {
     }
   };
 
-  const audioCount = useMemo(() => fileEventsToPublish.filter(fe => fe.publish.audio).length, [fileEventsToPublish]);
-
-  const publishCount = useMemo(() => {
-    const fileCount = fileEventsToPublish.filter(fe => fe.publish.file).length;
-    const videoCount = fileEventsToPublish.filter(fe => fe.publish.video).length;
-    return fileCount + audioCount + videoCount;
-  }, [fileEventsToPublish, audioCount]);
+  const count = (kind: PublishJobKind) => fileEventsToPublish.filter(fe => fe.publish[kind]).length;
+  const audioCount = count('audio');
+  const publishCount = count('file') + audioCount + count('video');
 
   return (
     <div className="mx-auto flex w-full max-w-[80em] flex-col gap-4 py-1">

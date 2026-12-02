@@ -23,16 +23,12 @@ import {
   type TimelineProjection,
   type TimelineQuery,
 } from './advanced';
-export { buildReplicaOps, isHashSearchTerm, sortTimelineProjections, splitSearchTerms } from './advanced';
+export { isHashSearchTerm, sortTimelineProjections, splitSearchTerms } from './advanced';
 export type {
   AssetReplica,
   CatalogAction,
-  NativeUrlProbe,
-  ReplicaOp,
-  ReplicaProbe,
   TimelineAssetDetail,
   TimelineProjection,
-  TimelineQuery,
   TimelineSort,
   TimelineSortField,
 } from './advanced';
@@ -45,7 +41,7 @@ const HASH_PATTERN = /^[a-f0-9]{64}$/;
  * Bumped when `timeline_projection` records change shape. A profile stamped with an
  * older version is reprojected once, so the query never has to cope with two shapes.
  */
-export const PROJECTION_VERSION = 1;
+const PROJECTION_VERSION = 1;
 
 /** Bumped when the byte sniffer learns a format it used to shrug at: version 2 knows
     fMP4 media segments (`styp`/`moof`), which is most of an HLS video. */
@@ -56,7 +52,7 @@ const MIME_EXTRACTOR_VERSION = 2;
 const HLS_EXTRACTOR_VERSION = 2;
 
 export type CatalogServerType = 'blossom' | 'nip96';
-export type EvidenceType =
+type EvidenceType =
   | 'server-list'
   | 'authored-event'
   | 'event-reference'
@@ -87,14 +83,14 @@ type AdditionalPubkeyRecord = AdditionalPubkey & {
   id: string;
   ownerPubkey: string;
 };
-type ServerRecord = {
+export type ServerRecord = {
   serverId: string;
   baseUrl: string;
   serverType: CatalogServerType;
   capabilities: string[];
   lastCapabilityCheckAt?: number;
 };
-type ProfileServerRecord = {
+export type ProfileServerRecord = {
   id: string;
   pubkey: string;
   serverId: string;
@@ -103,7 +99,7 @@ type ProfileServerRecord = {
   firstSeenAt: number;
   lastSeenAt: number;
 };
-type BlobRecord = {
+export type BlobRecord = {
   sha256: string;
   verifiedSize?: number;
   verifiedMimeType?: string;
@@ -111,7 +107,7 @@ type BlobRecord = {
   firstSeenAt: number;
   lastEnrichedAt?: number;
 };
-type MembershipRecord = {
+export type MembershipRecord = {
   id: string;
   pubkey: string;
   sha256: string;
@@ -141,7 +137,7 @@ type ServerListRunRecord = {
   error?: string;
   received: number;
 };
-type CatalogEventRecord = {
+export type CatalogEventRecord = {
   eventId: string;
   event: NostrEvent;
   pubkey: string;
@@ -152,7 +148,7 @@ type CatalogEventRecord = {
   extractorVersion: number;
   extractedAt?: number;
 };
-type ProfileEventRecord = {
+export type ProfileEventRecord = {
   id: string;
   pubkey: string;
   eventId: string;
@@ -169,7 +165,7 @@ type EventRelayRecord = {
   firstSeenAt: number;
   lastSeenAt: number;
 };
-type EventReferenceRecord = {
+export type EventReferenceRecord = {
   id: string;
   pubkey: string;
   eventId: string;
@@ -203,7 +199,7 @@ type ReverseLookupJobRecord = {
   error?: string;
   received: number;
 };
-type BlobUrlRecord = {
+export type BlobUrlRecord = {
   id: string;
   sha256?: string;
   url: string;
@@ -213,7 +209,7 @@ type BlobUrlRecord = {
   firstSeenAt: number;
   lastSeenAt: number;
 };
-type BlobRelationshipRecord = {
+export type BlobRelationshipRecord = {
   id: string;
   fromSha256: string;
   toSha256?: string;
@@ -224,7 +220,7 @@ type BlobRelationshipRecord = {
   lastVerifiedAt: number;
   state: 'active' | 'unresolved' | 'failed' | 'truncated';
 };
-type MetadataFactRecord = {
+export type MetadataFactRecord = {
   id: string;
   subjectId: string;
   namespace: string;
@@ -246,40 +242,42 @@ type ExtractorResultRecord = {
   completedAt?: number;
   error?: string;
 };
-type TimelineEventRecord = TimelineEventMetadata & { id: string; pubkey: string };
+export type TimelineEventRecord = TimelineEventMetadata & { id: string; pubkey: string };
 
-export type StoreName =
-  | 'profile'
-  | 'additional_pubkey'
-  | 'server'
-  | 'profile_server'
-  | 'blob'
-  | 'profile_blob_membership'
-  | 'profile_blob_evidence'
-  | 'server_list_run'
-  | 'catalog_event'
-  | 'profile_event'
-  | 'event_relay_observation'
-  | 'event_reference'
-  | 'event_sync_run'
-  | 'reverse_lookup_job'
-  | 'blob_url'
-  | 'blob_relationship'
-  | 'metadata_fact'
-  | 'extractor_result'
-  | 'blob_location'
-  | 'blob_location_history'
-  | 'asset'
-  | 'asset_blob'
-  | 'timeline_projection'
-  | 'timeline_event';
+const STORES = {
+  profile: { key: 'pubkey', since: 1 },
+  server: { key: 'serverId', since: 1 },
+  profile_server: { key: 'id', since: 1 },
+  blob: { key: 'sha256', since: 1 },
+  profile_blob_membership: { key: 'id', since: 1 },
+  profile_blob_evidence: { key: 'evidenceId', since: 1 },
+  server_list_run: { key: 'id', since: 1 },
+  catalog_event: { key: 'eventId', since: 2 },
+  profile_event: { key: 'id', since: 2 },
+  event_relay_observation: { key: 'id', since: 2 },
+  event_reference: { key: 'id', since: 2 },
+  event_sync_run: { key: 'id', since: 2 },
+  reverse_lookup_job: { key: 'id', since: 4 },
+  blob_url: { key: 'id', since: 5 },
+  blob_relationship: { key: 'id', since: 5 },
+  metadata_fact: { key: 'id', since: 5 },
+  extractor_result: { key: 'id', since: 5 },
+  blob_location: { key: 'id', since: 6 },
+  blob_location_history: { key: 'id', since: 6 },
+  asset: { key: 'id', since: 7 },
+  asset_blob: { key: 'id', since: 7 },
+  timeline_projection: { key: 'id', since: 7 },
+  timeline_event: { key: 'id', since: 8 },
+  additional_pubkey: { key: 'id', since: 10 },
+} as const;
+export type StoreName = keyof typeof STORES;
 
 /**
  * Every index is declared here rather than inside `migrate`, so that the IndexedDB
  * schema and the in-memory store used by the tests cannot drift apart. `since` is the
  * database version that introduced the index, and drives the migration gate.
  */
-export type CatalogIndexDefinition = { store: StoreName; name: string; keyPath: string | string[]; since: number };
+type CatalogIndexDefinition = { store: StoreName; name: string; keyPath: string | string[]; since: number };
 
 export const CATALOG_INDEXES: readonly CatalogIndexDefinition[] = [
   { store: 'additional_pubkey', name: 'by_owner', keyPath: 'ownerPubkey', since: 10 },
@@ -358,30 +356,27 @@ export class IndexedDbCatalogStore implements CatalogStore {
     return (await request(transaction.objectStore(store).get(key))) as T | undefined;
   }
 
-  async put<T>(store: StoreName, value: T): Promise<void> {
+  private async write(stores: StoreName | ((db: IDBDatabase) => string[]), run: (tx: IDBTransaction) => void) {
     const db = await this.database;
     const { promise, resolve, reject } = Promise.withResolvers<void>();
-    const transaction = db.transaction(store, 'readwrite');
-    // Handlers must be registered in the same task as the request: awaiting the
-    // request first can let the transaction auto-commit before `oncomplete` is
-    // attached, which left writes hanging forever under sync load.
+    const transaction = db.transaction(typeof stores === 'function' ? stores(db) : stores, 'readwrite');
+    // Register handlers before issuing requests, before the transaction can auto-commit.
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error ?? new Error('IndexedDB transaction failed'));
     transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction aborted'));
-    transaction.objectStore(store).put(value);
+    run(transaction);
     return promise;
   }
 
-  async putMany<T>(store: StoreName, values: T[]): Promise<void> {
-    const db = await this.database;
-    const { promise, resolve, reject } = Promise.withResolvers<void>();
-    const transaction = db.transaction(store, 'readwrite');
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error ?? new Error('IndexedDB transaction failed'));
-    transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction aborted'));
-    const objectStore = transaction.objectStore(store);
-    for (const value of values) objectStore.put(value);
-    return promise;
+  put<T>(store: StoreName, value: T): Promise<void> {
+    return this.write(store, tx => { tx.objectStore(store).put(value); });
+  }
+
+  putMany<T>(store: StoreName, values: T[]): Promise<void> {
+    return this.write(store, tx => {
+      const objectStore = tx.objectStore(store);
+      for (const value of values) objectStore.put(value);
+    });
   }
   async getAll<T>(store: StoreName): Promise<T[]> {
     const db = await this.database;
@@ -395,62 +390,19 @@ export class IndexedDbCatalogStore implements CatalogStore {
     const transaction = db.transaction(store, 'readonly');
     return (await request(transaction.objectStore(store).index(index).getAll(key))) as T[];
   }
-  async delete(store: StoreName, key: IDBValidKey): Promise<void> {
-    const db = await this.database;
-    const { promise, resolve, reject } = Promise.withResolvers<void>();
-    const transaction = db.transaction(store, 'readwrite');
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error ?? new Error('IndexedDB transaction failed'));
-    transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction aborted'));
-    transaction.objectStore(store).delete(key);
-    return promise;
+  delete(store: StoreName, key: IDBValidKey): Promise<void> {
+    return this.write(store, tx => { tx.objectStore(store).delete(key); });
   }
-  async reset(): Promise<void> {
-    const db = await this.database;
-    const { promise, resolve, reject } = Promise.withResolvers<void>();
-    const transaction = db.transaction(Array.from(db.objectStoreNames), 'readwrite');
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error ?? new Error('IndexedDB transaction failed'));
-    transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction aborted'));
-    for (const name of transaction.objectStoreNames) transaction.objectStore(name).clear();
-    return promise;
+  reset(): Promise<void> {
+    return this.write(db => Array.from(db.objectStoreNames), tx => {
+      for (const name of tx.objectStoreNames) tx.objectStore(name).clear();
+    });
   }
 
   private migrate(db: IDBDatabase, transaction: IDBTransaction, oldVersion: number) {
-    if (oldVersion < 1) {
-      db.createObjectStore('profile', { keyPath: 'pubkey' });
-      db.createObjectStore('server', { keyPath: 'serverId' });
-      db.createObjectStore('profile_server', { keyPath: 'id' });
-      db.createObjectStore('blob', { keyPath: 'sha256' });
-      db.createObjectStore('profile_blob_membership', { keyPath: 'id' });
-      db.createObjectStore('profile_blob_evidence', { keyPath: 'evidenceId' });
-      db.createObjectStore('server_list_run', { keyPath: 'id' });
+    for (const [name, definition] of Object.entries(STORES)) {
+      if (oldVersion < definition.since) db.createObjectStore(name, { keyPath: definition.key });
     }
-    if (oldVersion < 2) {
-      db.createObjectStore('catalog_event', { keyPath: 'eventId' });
-      db.createObjectStore('profile_event', { keyPath: 'id' });
-      db.createObjectStore('event_relay_observation', { keyPath: 'id' });
-      db.createObjectStore('event_reference', { keyPath: 'id' });
-      db.createObjectStore('event_sync_run', { keyPath: 'id' });
-    }
-    if (oldVersion < 4) db.createObjectStore('reverse_lookup_job', { keyPath: 'id' });
-    if (oldVersion < 5) {
-      db.createObjectStore('blob_url', { keyPath: 'id' });
-      db.createObjectStore('blob_relationship', { keyPath: 'id' });
-      db.createObjectStore('metadata_fact', { keyPath: 'id' });
-      db.createObjectStore('extractor_result', { keyPath: 'id' });
-    }
-    if (oldVersion < 6) {
-      db.createObjectStore('blob_location', { keyPath: 'id' });
-      db.createObjectStore('blob_location_history', { keyPath: 'id' });
-    }
-    if (oldVersion < 7) {
-      db.createObjectStore('asset', { keyPath: 'id' });
-      db.createObjectStore('asset_blob', { keyPath: 'id' });
-      db.createObjectStore('timeline_projection', { keyPath: 'id' });
-    }
-    if (oldVersion < 8) db.createObjectStore('timeline_event', { keyPath: 'id' });
-    if (oldVersion < 10) db.createObjectStore('additional_pubkey', { keyPath: 'id' });
 
     // Indexes come from the shared registry so that this schema and the in-memory
     // store cannot disagree about what is indexed.
@@ -562,37 +514,11 @@ function indexKeyOf(record: unknown, keyPath: string | string[]): string | undef
   return serializeIndexKey(values);
 }
 
-const KEY_FIELD_BY_STORE: Record<StoreName, string> = {
-  profile: 'pubkey',
-  additional_pubkey: 'id',
-  server: 'serverId',
-  profile_server: 'id',
-  blob: 'sha256',
-  profile_blob_membership: 'id',
-  profile_blob_evidence: 'evidenceId',
-  server_list_run: 'id',
-  catalog_event: 'eventId',
-  profile_event: 'id',
-  event_relay_observation: 'id',
-  event_reference: 'id',
-  event_sync_run: 'id',
-  reverse_lookup_job: 'id',
-  blob_url: 'id',
-  blob_relationship: 'id',
-  metadata_fact: 'id',
-  extractor_result: 'id',
-  blob_location: 'id',
-  blob_location_history: 'id',
-  asset: 'id',
-  asset_blob: 'id',
-  timeline_projection: 'id',
-  timeline_event: 'id',
-};
 
 function recordKeyForStore(store: StoreName, value: unknown): IDBValidKey {
   if (!value || typeof value !== 'object') throw new Error('Catalog records must be objects');
-  const key = (value as Record<string, unknown>)[KEY_FIELD_BY_STORE[store]];
-  if (typeof key !== 'string') throw new Error(`Catalog record is missing ${KEY_FIELD_BY_STORE[store]}`);
+  const key = (value as Record<string, unknown>)[STORES[store].key];
+  if (typeof key !== 'string') throw new Error(`Catalog record is missing ${STORES[store].key}`);
   return key;
 }
 
@@ -827,21 +753,7 @@ export class Catalog {
       const id = `${descriptor.sha256}:${serverId}`;
       const previous = await this.store.get<BlobLocation>('blob_location', id);
       if (!listingClaimMayRestore(previous?.state)) continue;
-      await this.store.put<BlobLocation>('blob_location', {
-        id,
-        sha256: descriptor.sha256,
-        serverId,
-        state: 'present',
-        firstPresentAt: previous?.firstPresentAt ?? now,
-        lastPresentAt: now,
-        lastCheckedAt: now,
-        nextCheckAt: nextCheckAtFrom(now, 'present', 0),
-        reportedSize: descriptor.size,
-        reportedMimeType: descriptor.type,
-        canonicalUrl: descriptor.url,
-        consecutiveFailures: 0,
-        source: 'server-list',
-      });
+      await this.putPresentLocation(descriptor, serverId, now, previous);
     }
     if (input.full && input.blobs) {
       const receivedHashes = new Set(input.blobs.map(blob => blob.sha256));
@@ -975,23 +887,27 @@ export class Catalog {
     });
     const id = `${descriptor.sha256}:${serverId}`;
     const previous = await this.store.get<BlobLocation>('blob_location', id);
-    await this.store.put<BlobLocation>('blob_location', {
-      id,
+    await this.putPresentLocation(descriptor, serverId, now, previous);
+    await this.touchProfileMutation(pubkey);
+    this.changed(pubkey);
+  }
+
+  private putPresentLocation(descriptor: BlobDescriptor, serverId: string, now: number, previous?: BlobLocation) {
+    return this.store.put<BlobLocation>('blob_location', {
+      id: `${descriptor.sha256}:${serverId}`,
       sha256: descriptor.sha256,
       serverId,
       state: 'present',
       firstPresentAt: previous?.firstPresentAt ?? now,
       lastPresentAt: now,
       lastCheckedAt: now,
-      nextCheckAt: now + 24 * 60 * 60_000,
+      nextCheckAt: nextCheckAtFrom(now, 'present', 0),
       reportedSize: descriptor.size,
       reportedMimeType: descriptor.type,
       canonicalUrl: descriptor.url,
       consecutiveFailures: 0,
       source: 'server-list',
     });
-    await this.touchProfileMutation(pubkey);
-    this.changed(pubkey);
   }
 
   async ingestAuthoredEvents(pubkey: string, events: NostrEvent[], relayUrl: string): Promise<void> {
@@ -1133,16 +1049,15 @@ export class Catalog {
     for (let start = 0; start < pending.length; start += batchSize) {
       const hashes = pending.slice(start, start + batchSize);
       const now = Date.now();
-      for (const sha256 of hashes) {
-        await this.store.put<ReverseLookupJobRecord>('reverse_lookup_job', {
-          id: `${pubkey}:${relayUrl}:${sha256}`,
-          pubkey,
-          sha256,
-          relayUrl,
-          state: 'pending',
-          startedAt: now,
-          received: 0,
+      const putJob = (sha256: string, fields: Pick<ReverseLookupJobRecord, 'state' | 'received'> & Partial<Pick<ReverseLookupJobRecord, 'completedAt' | 'error'>>) => {
+        const { state, received, ...extra } = fields;
+        return this.store.put<ReverseLookupJobRecord>('reverse_lookup_job', {
+          id: `${pubkey}:${relayUrl}:${sha256}`, pubkey, sha256, relayUrl,
+          state, startedAt: now, ...extra, received,
         });
+      };
+      for (const sha256 of hashes) {
+        await putJob(sha256, { state: 'pending', received: 0 });
       }
       try {
         const events = await loadBatch(hashes);
@@ -1152,29 +1067,11 @@ export class Catalog {
             extractEventReferences(event, serverUrls).some(ref => ref.sha256 === sha256)
           );
           for (const event of matching) await this.persistEvent(pubkey, event, relayUrl, now, 'reverse', sha256);
-          await this.store.put<ReverseLookupJobRecord>('reverse_lookup_job', {
-            id: `${pubkey}:${relayUrl}:${sha256}`,
-            pubkey,
-            sha256,
-            relayUrl,
-            state: 'complete',
-            startedAt: now,
-            completedAt: Date.now(),
-            received: matching.length,
-          });
+          await putJob(sha256, { state: 'complete', completedAt: Date.now(), received: matching.length });
         }
       } catch (error) {
         for (const sha256 of hashes) {
-          await this.store.put<ReverseLookupJobRecord>('reverse_lookup_job', {
-            id: `${pubkey}:${relayUrl}:${sha256}`,
-            pubkey,
-            sha256,
-            relayUrl,
-            state: 'failed',
-            startedAt: now,
-            error: error instanceof Error ? error.message : String(error),
-            received: 0,
-          });
+          await putJob(sha256, { state: 'failed', error: error instanceof Error ? error.message : String(error), received: 0 });
         }
         this.changed(pubkey);
         throw error;
@@ -1212,24 +1109,12 @@ export class Catalog {
     // event or a manifest may name a host that never had the file.
     const rootUrl = (urls.find(url => url.sourceType === 'server') ?? urls[0])?.url;
     if (!rootUrl) {
-      await this.store.put<ExtractorResultRecord>('extractor_result', {
-        id: resultId,
-        sha256: rootSha256,
-        name: 'hls',
-        version: HLS_EXTRACTOR_VERSION,
-        state: 'failed',
-        completedAt: Date.now(),
-        error: 'No URL is known for this file',
+      await this.putExtractorResult(resultId, rootSha256, 'hls', HLS_EXTRACTOR_VERSION, 'failed', {
+        completedAt: Date.now(), error: 'No URL is known for this file',
       });
       return;
     }
-    await this.store.put<ExtractorResultRecord>('extractor_result', {
-      id: resultId,
-      sha256: rootSha256,
-      name: 'hls',
-      version: HLS_EXTRACTOR_VERSION,
-      state: 'pending',
-    });
+    await this.putExtractorResult(resultId, rootSha256, 'hls', HLS_EXTRACTOR_VERSION, 'pending');
     const queue: Array<{ url: string; sha256: string; depth: number }> = [
       { url: rootUrl, sha256: rootSha256, depth: 0 },
     ];
@@ -1298,24 +1183,11 @@ export class Catalog {
             queue.push({ url: child.url, sha256: childSha256 ?? current.sha256, depth: current.depth + 1 });
         }
       }
-      await this.store.put<ExtractorResultRecord>('extractor_result', {
-        id: resultId,
-        sha256: rootSha256,
-        name: 'hls',
-        version: HLS_EXTRACTOR_VERSION,
-        state: truncated ? 'truncated' : 'complete',
-        payload: JSON.stringify({ descendants }),
-        completedAt: Date.now(),
-      });
+      await this.putExtractorResult(resultId, rootSha256, 'hls', HLS_EXTRACTOR_VERSION,
+        truncated ? 'truncated' : 'complete', { payload: JSON.stringify({ descendants }), completedAt: Date.now() });
     } catch (error) {
-      await this.store.put<ExtractorResultRecord>('extractor_result', {
-        id: resultId,
-        sha256: rootSha256,
-        name: 'hls',
-        version: HLS_EXTRACTOR_VERSION,
-        state: 'failed',
-        completedAt: Date.now(),
-        error: error instanceof Error ? error.message : String(error),
+      await this.putExtractorResult(resultId, rootSha256, 'hls', HLS_EXTRACTOR_VERSION, 'failed', {
+        completedAt: Date.now(), error: error instanceof Error ? error.message : String(error),
       });
       throw error;
     } finally {
@@ -1349,13 +1221,7 @@ export class Catalog {
     // deciding "is this a playlist?" does not have to re-fetch to find out.
     if (existing?.state === 'complete')
       return existing.payload ? (JSON.parse(existing.payload).mimeType as string | undefined) : undefined;
-    await this.store.put<ExtractorResultRecord>('extractor_result', {
-      id: resultId,
-      sha256,
-      name: 'mime-header',
-      version: MIME_EXTRACTOR_VERSION,
-      state: 'pending',
-    });
+    await this.putExtractorResult(resultId, sha256, 'mime-header', MIME_EXTRACTOR_VERSION, 'pending');
     let recorded = false;
     try {
       const loaded = await loadPrefix(url, maxBytes);
@@ -1389,25 +1255,13 @@ export class Catalog {
         await this.recordFact(sha256, 'image', 'width', dimensions.width, 'number', 'content', resultId);
         await this.recordFact(sha256, 'image', 'height', dimensions.height, 'number', 'content', resultId);
       }
-      await this.store.put<ExtractorResultRecord>('extractor_result', {
-        id: resultId,
-        sha256,
-        name: 'mime-header',
-        version: MIME_EXTRACTOR_VERSION,
-        state: 'complete',
-        payload: JSON.stringify({ mimeType, truncated: loaded.truncated }),
-        completedAt: Date.now(),
+      await this.putExtractorResult(resultId, sha256, 'mime-header', MIME_EXTRACTOR_VERSION, 'complete', {
+        payload: JSON.stringify({ mimeType, truncated: loaded.truncated }), completedAt: Date.now(),
       });
       return mimeType;
     } catch (error) {
-      await this.store.put<ExtractorResultRecord>('extractor_result', {
-        id: resultId,
-        sha256,
-        name: 'mime-header',
-        version: 1,
-        state: 'failed',
-        completedAt: Date.now(),
-        error: error instanceof Error ? error.message : String(error),
+      await this.putExtractorResult(resultId, sha256, 'mime-header', 1, 'failed', {
+        completedAt: Date.now(), error: error instanceof Error ? error.message : String(error),
       });
       throw error;
     } finally {
@@ -1421,6 +1275,13 @@ export class Catalog {
     }
   }
 
+  private putExtractorResult(
+    id: string, sha256: string, name: string, version: number, state: ExtractorResultRecord['state'],
+    extra: Pick<ExtractorResultRecord, 'payload' | 'completedAt' | 'error'> = {}
+  ) {
+    return this.store.put<ExtractorResultRecord>('extractor_result', { id, sha256, name, version, state, ...extra });
+  }
+
   async ingestId3(
     sha256: string,
     tags: { title?: string; artist?: string; album?: string; year?: string }
@@ -1431,14 +1292,8 @@ export class Catalog {
     for (const [field, value] of Object.entries(tags)) {
       if (value) await this.recordFact(sha256, 'audio', field, value, 'string', 'content', resultId);
     }
-    await this.store.put<ExtractorResultRecord>('extractor_result', {
-      id: resultId,
-      sha256,
-      name: 'id3',
-      version: 1,
-      state: 'complete',
-      payload: JSON.stringify(tags),
-      completedAt: Date.now(),
+    await this.putExtractorResult(resultId, sha256, 'id3', 1, 'complete', {
+      payload: JSON.stringify(tags), completedAt: Date.now(),
     });
     await this.touchAllProfiles();
     this.changed();

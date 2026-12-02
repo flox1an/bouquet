@@ -1,7 +1,11 @@
 import type { NostrEvent } from 'nostr-tools';
 import { nip19 } from 'nostr-tools';
-import { Catalog, type CatalogServerType } from './catalog';
-import { extractTimelineEventMetadata, type TimelineEventMetadata } from './timelineMetadata';
+import { Catalog, type CatalogServerType, type MembershipRecord as Membership, type ProfileServerRecord as ProfileServer,
+  type ServerRecord as Server, type ProfileEventRecord as ProfileEvent, type CatalogEventRecord as CatalogEvent,
+  type TimelineEventRecord as TimelineEvent, type EventReferenceRecord as EventReference,
+  type BlobRecord as Blob, type BlobUrlRecord as BlobUrl, type MetadataFactRecord as MetadataFact,
+  type BlobRelationshipRecord as Relationship } from './catalog';
+import { extractTimelineEventMetadata } from './timelineMetadata';
 import { EVENT_EXTRACTOR_VERSION } from './eventReferences';
 import { isGenericMimeType } from '../utils/mimeTypes';
 import {
@@ -11,25 +15,8 @@ import {
   type BlobLocationHistory,
   type ReplicaState,
 } from './replica';
-export type { ReplicaState };
 export type CatalogAction = 'mirror' | 'delete';
 
-type Membership = { pubkey: string; sha256: string; status: 'active' | 'unresolved' | 'forgotten' };
-type ProfileServer = { pubkey: string; serverId: string; enabled: boolean };
-type Server = { serverId: string; baseUrl: string; serverType: CatalogServerType };
-type ProfileEvent = { pubkey: string; eventId: string };
-type CatalogEvent = { eventId: string; event: NostrEvent };
-type TimelineEvent = TimelineEventMetadata & { id: string; pubkey: string };
-type EventReference = { eventId: string; sha256?: string; role: string; extractorVersion?: number };
-type Blob = {
-  sha256: string;
-  verifiedSize?: number;
-  verifiedMimeType?: string;
-  uploadedAt?: number;
-  firstSeenAt: number;
-};
-type BlobUrl = { sha256?: string; url: string; sourceType?: string };
-type MetadataFact = { subjectId: string; namespace: string; field: string; value: string | number };
 type Asset = {
   id: string;
   pubkey: string;
@@ -41,12 +28,6 @@ type Asset = {
   lastProjectedAt: number;
 };
 type AssetBlob = { id: string; assetId: string; sha256: string; role: string; ordinal: number };
-type Relationship = {
-  fromSha256: string;
-  toSha256?: string;
-  type: string;
-  state: 'active' | 'unresolved' | 'failed' | 'truncated';
-};
 export type TimelineProjection = {
   id: string;
   pubkey: string;
@@ -94,7 +75,7 @@ export type TimelineQuery = {
   availability?: TimelineProjection['availabilityState'][];
   sort?: TimelineSort;
 };
-export type TimelineAssetBlob = {
+type TimelineAssetBlob = {
   sha256: string;
   role: string;
   ordinal: number;
@@ -129,7 +110,6 @@ export type NativeUrlProbe = (
   url: string
 ) => Promise<{ status: number; size?: number; mimeType?: string; url?: string }>;
 
-const stateFromStatus = stateFromHttpStatus;
 
 function assetTypeFromEvent(event: Pick<NostrEvent, 'kind'>): Asset['assetType'] {
   if (event.kind === 20) return 'image';
@@ -225,7 +205,7 @@ const FORMAT_NAMES: Record<string, string> = {
 
 /** `https://host/<hash>.mp4;codecs=avc1` -> `mp4`. Blossom hosts append a
     mime-derived suffix, parameters and all, so the parameter is stripped too. */
-export function extensionOf(url: string | undefined): string | undefined {
+function extensionOf(url: string | undefined): string | undefined {
   if (!url) return undefined;
   const name = url.split(/[?#]/, 1)[0].split('/').at(-1) ?? '';
   const dot = name.lastIndexOf('.');
@@ -239,12 +219,12 @@ export function extensionOf(url: string | undefined): string | undefined {
 }
 
 function isSpecificMime(mimeType: string | undefined): boolean {
-  return !!mimeType && !isGenericMimeType(mimeType);
+  return !isGenericMimeType(mimeType);
 }
 
 /** Sniffed header, then the server's claim, then the URL extension. A generic claim
     only wins when nothing better exists, so it never hides a real type. */
-export function effectiveMimeType(candidates: {
+function effectiveMimeType(candidates: {
   sniffed?: string;
   reported?: string;
   fromEvent?: string;
@@ -256,7 +236,7 @@ export function effectiveMimeType(candidates: {
 }
 
 /** What the card says the thing is. Kept short: it sits on one line next to the size. */
-export function mediaKindLabel(
+function mediaKindLabel(
   type: Asset['assetType'],
   mimeType: string | undefined,
   url: string | undefined,
@@ -280,8 +260,61 @@ export function mediaKindLabel(
 
 /** A file named after its own hash carries no information a human can use, so it is
     a fallback title, not a title - the card then leads with the kind label instead. */
-export function isHashLikeFileName(fileName: string | undefined): boolean {
+function isHashLikeFileName(fileName: string | undefined): boolean {
   return !!fileName && /^[0-9a-f]{32,64}(\.[^.]*)?$/i.test(fileName);
+}
+
+async function recordProbe(
+  catalog: Catalog,
+  args: {
+    id: string; sha256: string; serverId: string; fallbackUrl: string;
+    source: 'replica' | 'native-url'; previous?: BlobLocation;
+    run: () => Promise<{ status: number; size?: number; mimeType?: string; url?: string }>;
+    onCheck?: (state: ReplicaState, status?: number) => void;
+  }
+) {
+  const { id, sha256, serverId, previous } = args;
+  const observedAt = Date.now();
+  let observed: { status: number; size?: number; mimeType?: string; url?: string } | undefined;
+  let state: ReplicaState;
+  let reason: string | undefined;
+  try {
+    observed = await args.run();
+    state = stateFromHttpStatus(observed.status);
+  } catch (error) {
+    state = 'unreachable';
+    reason = error instanceof Error ? error.message : String(error);
+  }
+  const isPresent = state === 'present';
+  const failures = isPresent ? 0 : (previous?.consecutiveFailures ?? 0) + 1;
+  const location = {
+    id, sha256, serverId,
+    ...(args.source === 'native-url' ? { source: args.source } : {}),
+    state,
+    firstPresentAt: isPresent ? (previous?.firstPresentAt ?? observedAt) : previous?.firstPresentAt,
+    lastPresentAt: isPresent ? observedAt : previous?.lastPresentAt,
+    lastCheckedAt: observedAt,
+    nextCheckAt: nextCheckAtFrom(observedAt, state, failures),
+    reportedSize: observed?.size,
+    ...(args.source === 'replica' ? { reportedMimeType: observed?.mimeType } : {}),
+    canonicalUrl: observed?.url ?? args.fallbackUrl,
+    ...(args.source === 'replica' ? { source: args.source } : {}),
+    consecutiveFailures: failures,
+  } as BlobLocation;
+  await Catalog.storeFor(catalog).put<BlobLocation>('blob_location', location);
+  args.onCheck?.(state, observed?.status);
+  const changed = previous?.state !== state || previous?.reportedSize !== location.reportedSize ||
+    previous?.reportedMimeType !== location.reportedMimeType;
+  if (changed) {
+    await Catalog.storeFor(catalog).put<BlobLocationHistory>('blob_location_history', {
+      id: `${id}:${observedAt}:${previous?.state ?? 'none'}:${state}`,
+      sha256, serverId, observedAt, previousState: previous?.state, newState: state,
+      httpStatus: observed?.status, reason, reportedSize: location.reportedSize,
+      reportedMimeType: location.reportedMimeType,
+    });
+    if (args.source === 'replica' && state === 'present')
+      await catalog.updateBlobServerMetadata(sha256, observed?.size, observed?.mimeType);
+  }
 }
 
 export async function refreshReplicaAvailability(
@@ -309,57 +342,13 @@ export async function refreshReplicaAvailability(
       if (checks >= maxChecks) return;
       checks += 1;
       const id = `${sha256}:${server.serverId}`;
-      const previous = locations.find(location => location.id === id);
-      const observedAt = Date.now();
-      let observed: { status: number; size?: number; mimeType?: string; url?: string } | undefined;
-      let state: ReplicaState;
-      let reason: string | undefined;
-      try {
-        observed = await probe({ id: server.serverId, baseUrl: server.baseUrl }, sha256);
-        state = stateFromStatus(observed.status);
-      } catch (error) {
-        state = 'unreachable';
-        reason = error instanceof Error ? error.message : String(error);
-      }
-      const isPresent = state === 'present';
-      const failures = isPresent ? 0 : (previous?.consecutiveFailures ?? 0) + 1;
-      const nextCheckAt = nextCheckAtFrom(observedAt, state, failures);
-      const location: BlobLocation = {
-        id,
-        sha256,
-        serverId: server.serverId,
-        state,
-        firstPresentAt: isPresent ? (previous?.firstPresentAt ?? observedAt) : previous?.firstPresentAt,
-        lastPresentAt: isPresent ? observedAt : previous?.lastPresentAt,
-        lastCheckedAt: observedAt,
-        nextCheckAt,
-        reportedSize: observed?.size,
-        reportedMimeType: observed?.mimeType,
-        canonicalUrl: observed?.url ?? `${server.baseUrl}/${sha256}`,
-        source: 'replica',
-        consecutiveFailures: failures,
-      };
-      await Catalog.storeFor(catalog).put<BlobLocation>('blob_location', location);
-      onCheck?.(sha256, server.serverId, state, observed?.status);
-      const changed =
-        previous?.state !== state ||
-        previous?.reportedSize !== location.reportedSize ||
-        previous?.reportedMimeType !== location.reportedMimeType;
-      if (changed) {
-        await Catalog.storeFor(catalog).put<BlobLocationHistory>('blob_location_history', {
-          id: `${id}:${observedAt}:${previous?.state ?? 'none'}:${state}`,
-          sha256,
-          serverId: server.serverId,
-          observedAt,
-          previousState: previous?.state,
-          newState: state,
-          httpStatus: observed?.status,
-          reason,
-          reportedSize: location.reportedSize,
-          reportedMimeType: location.reportedMimeType,
-        });
-        if (state === 'present') await catalog.updateBlobServerMetadata(sha256, observed?.size, observed?.mimeType);
-      }
+      await recordProbe(catalog, {
+        id, sha256, serverId: server.serverId, source: 'replica',
+        previous: locations.find(location => location.id === id),
+        fallbackUrl: `${server.baseUrl}/${sha256}`,
+        run: () => probe({ id: server.serverId, baseUrl: server.baseUrl }, sha256),
+        onCheck: onCheck ? (state, status) => onCheck(sha256, server.serverId, state, status) : undefined,
+      });
     }
   }
 }
@@ -394,54 +383,11 @@ export async function refreshEventUrlAvailability(
     seen.add(id);
     if (checks >= maxChecks) return;
     checks += 1;
-    const previous = locations.find(location => location.id === id);
-    const observedAt = Date.now();
-    let observed: { status: number; size?: number; mimeType?: string; url?: string } | undefined;
-    let state: ReplicaState;
-    let reason: string | undefined;
-    try {
-      observed = await probe(blobUrl.url);
-      state = stateFromStatus(observed.status);
-    } catch (error) {
-      state = 'unreachable';
-      reason = error instanceof Error ? error.message : String(error);
-    }
-    const isPresent = state === 'present';
-    const failures = isPresent ? 0 : (previous?.consecutiveFailures ?? 0) + 1;
-    const nextCheckAt = nextCheckAtFrom(observedAt, state, failures);
-    const location: BlobLocation = {
-      id,
-      sha256: blobUrl.sha256,
-      serverId: blobUrl.url,
-      source: 'native-url',
-      state,
-      firstPresentAt: isPresent ? (previous?.firstPresentAt ?? observedAt) : previous?.firstPresentAt,
-      lastPresentAt: isPresent ? observedAt : previous?.lastPresentAt,
-      lastCheckedAt: observedAt,
-      nextCheckAt,
-      reportedSize: observed?.size,
-      canonicalUrl: observed?.url ?? blobUrl.url,
-      consecutiveFailures: failures,
-    };
-    await Catalog.storeFor(catalog).put<BlobLocation>('blob_location', location);
-    const changed =
-      previous?.state !== state ||
-      previous?.reportedSize !== location.reportedSize ||
-      previous?.reportedMimeType !== location.reportedMimeType;
-    if (changed) {
-      await Catalog.storeFor(catalog).put<BlobLocationHistory>('blob_location_history', {
-        id: `${id}:${observedAt}:${previous?.state ?? 'none'}:${state}`,
-        sha256: blobUrl.sha256,
-        serverId: blobUrl.url,
-        observedAt,
-        previousState: previous?.state,
-        newState: state,
-        httpStatus: observed?.status,
-        reason,
-        reportedSize: location.reportedSize,
-        reportedMimeType: location.reportedMimeType,
-      });
-    }
+    await recordProbe(catalog, {
+      id, sha256: blobUrl.sha256, serverId: blobUrl.url, source: 'native-url',
+      previous: locations.find(location => location.id === id), fallbackUrl: blobUrl.url,
+      run: () => probe(blobUrl.url),
+    });
   }
 }
 
@@ -665,7 +611,7 @@ export async function projectCatalogAssets(
     const facts = mediaFactsFor(sha256, mediaFactsByHash);
     const mimeType = effectiveMimeType({
       sniffed: facts.sniffedMimeType,
-      reported: blob?.verifiedMimeType,
+      reported: blob.verifiedMimeType,
       fromEvent: facts.eventMimeType,
       url: primaryUrl,
     });
@@ -678,7 +624,7 @@ export async function projectCatalogAssets(
       identityValue: sha256,
       assetType: type,
       state: 'active',
-      firstSeenAt: blob?.firstSeenAt ?? Date.now(),
+      firstSeenAt: blob.firstSeenAt ?? Date.now(),
       lastProjectedAt: Date.now(),
     });
     assetBlobs.push({
@@ -699,8 +645,8 @@ export async function projectCatalogAssets(
         ordinal,
       });
     }
-    const displayDate = blob?.uploadedAt ?? blob?.firstSeenAt ?? Date.now();
-    const displayDateSource: TimelineProjection['displayDateSource'] = blob?.uploadedAt
+    const displayDate = blob.uploadedAt ?? blob.firstSeenAt ?? Date.now();
+    const displayDateSource: TimelineProjection['displayDateSource'] = blob.uploadedAt
       ? 'blob-uploaded'
       : 'first-seen';
     const audioMetadata = type === 'audio' ? audioMetadataFor(sha256, audioFactsByHash) : undefined;
@@ -900,34 +846,18 @@ async function flushWrites(
   const assetBlobsById = new Map(storedAssetBlobs.map(assetBlob => [assetBlob.id, assetBlob]));
   // `lastProjectedAt` is bookkeeping no reader consults, so it is deliberately left
   // out of the comparison - otherwise every row differs on every run.
-  const changedAssets = writes.assets.filter(asset => {
-    const stored = assetsById.get(asset.id);
-    return (
-      !stored ||
-      stored.pubkey !== asset.pubkey ||
-      stored.identityType !== asset.identityType ||
-      stored.identityValue !== asset.identityValue ||
-      stored.assetType !== asset.assetType ||
-      stored.state !== asset.state ||
-      stored.firstSeenAt !== asset.firstSeenAt
-    );
-  });
-  const changedAssetBlobs = writes.assetBlobs.filter(assetBlob => {
-    const stored = assetBlobsById.get(assetBlob.id);
-    return (
-      !stored ||
-      stored.assetId !== assetBlob.assetId ||
-      stored.sha256 !== assetBlob.sha256 ||
-      stored.role !== assetBlob.role ||
-      stored.ordinal !== assetBlob.ordinal
-    );
-  });
-  for (let i = 0; i < changedAssets.length; i += chunk)
-    await Catalog.storeFor(catalog).putMany('asset', changedAssets.slice(i, i + chunk));
-  for (let i = 0; i < changedAssetBlobs.length; i += chunk)
-    await Catalog.storeFor(catalog).putMany('asset_blob', changedAssetBlobs.slice(i, i + chunk));
-  for (let i = 0; i < writes.projections.length; i += chunk)
-    await Catalog.storeFor(catalog).putMany('timeline_projection', writes.projections.slice(i, i + chunk));
+  const differs = <T,>(stored: T | undefined, value: T, keys: (keyof T)[]) =>
+    !stored || keys.some(key => stored[key] !== value[key]);
+  const changedAssets = writes.assets.filter(asset => differs(assetsById.get(asset.id), asset,
+    ['pubkey', 'identityType', 'identityValue', 'assetType', 'state', 'firstSeenAt']));
+  const changedAssetBlobs = writes.assetBlobs.filter(assetBlob => differs(assetBlobsById.get(assetBlob.id), assetBlob,
+    ['assetId', 'sha256', 'role', 'ordinal']));
+  for (const [store, values] of [
+    ['asset', changedAssets], ['asset_blob', changedAssetBlobs], ['timeline_projection', writes.projections],
+  ] as const) {
+    for (let i = 0; i < values.length; i += chunk)
+      await Catalog.storeFor(catalog).putMany<Asset | AssetBlob | TimelineProjection>(store, values.slice(i, i + chunk));
+  }
 }
 
 async function writeProjection(
@@ -1088,33 +1018,6 @@ export function sortTimelineProjections(items: TimelineProjection[], sort?: Time
   return [...items].sort((a, b) => factor * compare(a, b));
 }
 
-/**
- * Assembles one blob's row from records the caller has already fetched, so that the
- * whole-asset loader and the contents summary can disagree about what to fetch
- * without disagreeing about what a blob looks like.
- */
-function toTimelineAssetBlob(
-  assetBlob: AssetBlob,
-  blob: Blob | undefined,
-  urls: BlobUrl[],
-  locations: BlobLocation[],
-  eventFacts: MetadataFact[]
-): TimelineAssetBlob {
-  const present = locations.filter(location => location.state === 'present');
-  return {
-    sha256: assetBlob.sha256,
-    role: assetBlob.role,
-    ordinal: assetBlob.ordinal,
-    mimeType: blob?.verifiedMimeType,
-    eventMimeType: eventFacts.find(fact => fact.field === 'mime_type')?.value as string | undefined,
-    dimensions: eventFacts.find(fact => fact.field === 'dimensions')?.value as string | undefined,
-    size: blob?.verifiedSize,
-    urls: [...new Set(urls.map(url => url.url))],
-    replicaCount: present.filter(location => location.source !== 'native-url').length,
-    availabilityState: present.length > 0 ? 'complete' : locations.length > 0 ? 'unavailable' : 'unknown',
-  };
-}
-
 async function loadAssetBlobs(catalog: Catalog, assetBlobs: AssetBlob[]): Promise<TimelineAssetBlob[]> {
   return Promise.all(
     assetBlobs.map(async assetBlob => {
@@ -1124,13 +1027,20 @@ async function loadAssetBlobs(catalog: Catalog, assetBlobs: AssetBlob[]): Promis
         Catalog.storeFor(catalog).getAllFromIndex<BlobLocation>('blob_location', 'by_sha256', assetBlob.sha256),
         Catalog.storeFor(catalog).getAllFromIndex<MetadataFact>('metadata_fact', 'by_subject', assetBlob.sha256),
       ]);
-      return toTimelineAssetBlob(
-        assetBlob,
-        blob,
-        urls,
-        locations,
-        facts.filter(fact => fact.namespace === 'event')
-      );
+      const eventFacts = facts.filter(fact => fact.namespace === 'event');
+      const present = locations.filter(location => location.state === 'present');
+      return {
+        sha256: assetBlob.sha256,
+        role: assetBlob.role,
+        ordinal: assetBlob.ordinal,
+        mimeType: blob?.verifiedMimeType,
+        eventMimeType: eventFacts.find(fact => fact.field === 'mime_type')?.value as string | undefined,
+        dimensions: eventFacts.find(fact => fact.field === 'dimensions')?.value as string | undefined,
+        size: blob?.verifiedSize,
+        urls: [...new Set(urls.map(url => url.url))],
+        replicaCount: present.filter(location => location.source !== 'native-url').length,
+        availabilityState: present.length > 0 ? 'complete' : locations.length > 0 ? 'unavailable' : 'unknown',
+      };
     })
   );
 }
@@ -1217,23 +1127,13 @@ export async function getAssetReplicaMap(catalog: Catalog, pubkey: string, asset
       const presentOn = [
         ...new Set(blobLocations.filter(location => location.state === 'present').map(location => location.serverId)),
       ];
-      const sources = [
-        ...new Map(
-          blobLocations
-            .filter(location => location.state === 'present' && location.source !== 'native-url')
-            .flatMap(location => {
-              const server = serversById.get(location.serverId);
-              return server
-                ? [
-                    [
-                      server.serverId,
-                      { serverId: server.serverId, baseUrl: server.baseUrl, serverType: server.serverType },
-                    ] as const,
-                  ]
-                : [];
-            })
-        ).values(),
-      ];
+      const sourceIds = new Set(blobLocations
+        .filter(location => location.state === 'present' && location.source !== 'native-url')
+        .map(location => location.serverId));
+      const sources = [...sourceIds].flatMap(id => {
+        const server = serversById.get(id);
+        return server ? [{ serverId: server.serverId, baseUrl: server.baseUrl, serverType: server.serverType }] : [];
+      });
       return {
         sha256: assetBlob.sha256,
         assetId: assetBlob.assetId,

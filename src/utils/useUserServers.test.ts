@@ -17,7 +17,7 @@ vi.mock('../nostr/core', () => ({
 vi.mock('./nostr', () => ({
   accountManager: mockAccountManager,
   useNostr: () => ({
-    user: { npub: 'npub1424242424242424242424242424242424242424242424242424qamrcaj', relayUrls: [] },
+    user: { npub: 'npub1424242424242424242424242424242424242424242424242424qamrcaj', pubkey: 'aa'.repeat(32), relayUrls: [] },
   }),
 }));
 vi.mock('./useEvent', () => ({ default: () => ({ isSuccess: false, isLoading: false, data: undefined }) }));

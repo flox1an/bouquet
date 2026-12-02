@@ -16,6 +16,12 @@ const isHash = (value: string | undefined): value is string => !!value && /^[a-f
 
 const EXPLICIT_TAG_NAMES = new Set(['x', 'ox', 'url', 'image', 'thumb', 'text-track', 'm', 'dim', 'imeta']);
 const NSITE_EVENT_KINDS = new Set([30563, 15128, 35128, 5128]);
+const TAG_ROLES: Record<string, string> = Object.assign(Object.create(null), {
+  url: 'url', image: 'image', thumb: 'thumbnail', 'text-track': 'text-track',
+});
+const IMETA_ROLES: Record<string, string> = Object.assign(Object.create(null), {
+  url: 'url', image: 'image', fallback: 'fallback', mirror: 'mirror',
+});
 
 function hashes(value: string | undefined): string[] {
   return value ? extractHashesFromContent(value).map(hash => hash.toLowerCase()) : [];
@@ -68,29 +74,15 @@ export function extractEventReferences(event: NostrEvent, knownServerBaseUrls?: 
       references.push({ sha256: tag[2].toLowerCase(), role: 'path', isDirect: true });
       continue;
     }
-    if (name === 'x' && isHash(value) && !(isNsiteManifest && tag[2] === 'aggregate')) {
-      references.push({ sha256: value.toLowerCase(), mimeType: eventMimeType, role: 'main', isDirect: true });
-      continue;
-    }
-    if (name === 'ox' && isHash(value)) {
-      references.push({ sha256: value.toLowerCase(), mimeType: eventMimeType, role: 'original', isDirect: true });
+    if ((name === 'x' || name === 'ox') && isHash(value) &&
+        !(name === 'x' && isNsiteManifest && tag[2] === 'aggregate')) {
+      references.push({ sha256: value.toLowerCase(), mimeType: eventMimeType, role: name === 'x' ? 'main' : 'original', isDirect: true });
       continue;
     }
     // Explicit media tags: always add URL references (even without hash)
-    if (name === 'url') {
-      addUrlReferences(references, value, 'url', eventMimeType, { forceUrlOnly: true });
-      continue;
-    }
-    if (name === 'image') {
-      addUrlReferences(references, value, 'image', eventMimeType, { forceUrlOnly: true });
-      continue;
-    }
-    if (name === 'thumb') {
-      addUrlReferences(references, value, 'thumbnail', eventMimeType, { forceUrlOnly: true });
-      continue;
-    }
-    if (name === 'text-track') {
-      addUrlReferences(references, value, 'text-track', eventMimeType, { forceUrlOnly: true });
+    const role = TAG_ROLES[name];
+    if (role) {
+      addUrlReferences(references, value, role, eventMimeType, { forceUrlOnly: true });
       continue;
     }
 
@@ -103,29 +95,17 @@ export function extractEventReferences(event: NostrEvent, knownServerBaseUrls?: 
     const imetaMimeType = fields.find(([key]) => key === 'm')?.[1] ?? eventMimeType;
     const imetaDimensions = fields.find(([key]) => key === 'dim')?.[1];
     for (const [key, fieldValue] of fields) {
-      if (key === 'x' && isHash(fieldValue)) {
+      if ((key === 'x' || key === 'ox') && isHash(fieldValue)) {
         references.push({
           sha256: fieldValue.toLowerCase(),
           mimeType: imetaMimeType,
           dimensions: imetaDimensions,
-          role: 'main',
+          role: key === 'x' ? 'main' : 'original',
           isDirect: true,
         });
       }
-      if (key === 'ox' && isHash(fieldValue)) {
-        references.push({
-          sha256: fieldValue.toLowerCase(),
-          mimeType: imetaMimeType,
-          dimensions: imetaDimensions,
-          role: 'original',
-          isDirect: true,
-        });
-      }
-      if (key === 'url') addUrlReferences(references, fieldValue, 'url', imetaMimeType, { forceUrlOnly: true });
-      if (key === 'image') addUrlReferences(references, fieldValue, 'image', imetaMimeType, { forceUrlOnly: true });
-      if (key === 'fallback')
-        addUrlReferences(references, fieldValue, 'fallback', imetaMimeType, { forceUrlOnly: true });
-      if (key === 'mirror') addUrlReferences(references, fieldValue, 'mirror', imetaMimeType, { forceUrlOnly: true });
+      const role = IMETA_ROLES[key];
+      if (role) addUrlReferences(references, fieldValue, role, imetaMimeType, { forceUrlOnly: true });
     }
   }
 

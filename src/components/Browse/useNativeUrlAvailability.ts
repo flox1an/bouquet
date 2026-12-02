@@ -38,3 +38,13 @@ export function useNativeUrlAvailabilityCheck(
     identifyVisibleBlob(pubkey, item.primaryBlobSha256, item.primaryUrl);
   }, [pubkey, item.displayType, item.primaryBlobSha256, item.primaryUrl]);
 }
+
+// Virtualized cards and rows mount near the viewport; the ID3 cache handles remounts.
+export function useOnceAudioVisible(item: TimelineItem, onAudioVisible: (item: TimelineItem) => void): void {
+  const requested = useRef(false);
+  useEffect(() => {
+    if (requested.current || item.displayType !== 'audio') return;
+    requested.current = true;
+    onAudioVisible(item);
+  }, [item, onAudioVisible]);
+}

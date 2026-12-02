@@ -10,14 +10,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import type { MonthGroup } from '../TimelineNavigation';
+import { monthKey, type MonthGroup } from '../TimelineNavigation';
 import { TimelineThumbnail, type KnownServersFor } from '../TimelineThumbnail';
-import { useNativeUrlAvailabilityCheck } from './useNativeUrlAvailability';
-import { formatDate, formatFileSize } from '../../utils/utils';
+import { useNativeUrlAvailabilityCheck, useOnceAudioVisible } from './useNativeUrlAvailability';
+import { formatDate, formatFileSize, plural } from '../../utils/utils';
 import {
   AVAILABILITY_CLASS,
   AVAILABILITY_ICON,
   AVAILABILITY_LABEL,
+  DATE_LABEL,
   TYPE_ICON,
   type TimelineItem,
 } from './browseConstants';
@@ -66,7 +67,7 @@ function useColumnCount(): number {
   return columns;
 }
 
-type Row = { type: 'header'; key: string; label: string } | { type: 'cards'; key: string; items: TimelineItem[] };
+type Row = { type: 'header'; key: string; monthKey: string; label: string } | { type: 'cards'; key: string; items: TimelineItem[] };
 
 /** The grid mounts only the rows near the viewport: rendering 5 000+ cards on
     every keystroke froze the tab for seconds (each card pulls thumbnails and
@@ -76,7 +77,7 @@ function useVirtualRows(monthGroups: MonthGroup[], itemsByMonth: Map<string, Tim
   return useMemo(() => {
     const rows: Row[] = [];
     for (const group of monthGroups) {
-      rows.push({ type: 'header', key: `header:${group.key}`, label: group.label });
+      rows.push({ type: 'header', key: `header:${group.key}`, monthKey: group.key, label: group.label });
       const items = itemsByMonth.get(group.key) ?? [];
       for (let i = 0; i < items.length; i += columns) {
         rows.push({ type: 'cards', key: `cards:${group.key}:${i}`, items: items.slice(i, i + columns) });
@@ -84,11 +85,6 @@ function useVirtualRows(monthGroups: MonthGroup[], itemsByMonth: Map<string, Tim
     }
     return rows;
   }, [monthGroups, itemsByMonth, columns]);
-}
-
-function groupKeyOf(item: TimelineItem): string {
-  const date = new Date(item.displayDate);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
 export function BrowseMediaGrid({
@@ -115,7 +111,7 @@ export function BrowseMediaGrid({
   const itemsByMonth = useMemo(() => {
     const groups = new Map<string, TimelineItem[]>();
     for (const item of filteredItems) {
-      const key = groupKeyOf(item);
+      const key = monthKey(item.displayDate);
       const bucket = groups.get(key);
       if (bucket) bucket.push(item);
       else groups.set(key, [item]);
@@ -184,7 +180,7 @@ export function BrowseMediaGrid({
     for (const measurement of virtualizer.measurementsCache) {
       if (measurement.start > viewportTop) break;
       const row = rows[measurement.index];
-      if (row.type === 'header') current = row.key.replace('header:', '');
+      if (row.type === 'header') current = row.monthKey;
     }
     return current;
     // virtualItems changes whenever scrolling moves the rendered range.
@@ -203,7 +199,7 @@ export function BrowseMediaGrid({
               key={virtualItem.key}
               ref={virtualizer.measureElement}
               data-index={virtualItem.index}
-              data-month-header={row.key.replace('header:', '')}
+              data-month-header={row.monthKey}
               className="absolute left-0 top-0 flex w-full items-center gap-3 pt-3"
               style={{ transform: `translateY(${virtualItem.start - virtualizer.options.scrollMargin}px)` }}
             >
@@ -246,8 +242,6 @@ export function BrowseMediaGrid({
     </div>
   );
 }
-
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 function formatDuration(seconds: number): string {
   const total = Math.round(seconds);
@@ -294,21 +288,9 @@ function MediaCard({
   pubkey?: string;
 }) {
   useNativeUrlAvailabilityCheck(pubkey, item);
-  // The virtualizer mounts cards only near the viewport, so mount is the
-  // visibility signal; the id3 cache turns any remount into a no-op.
-  const audioRequested = useRef(false);
-  useEffect(() => {
-    if (audioRequested.current || item.displayType !== 'audio') return;
-    audioRequested.current = true;
-    onAudioVisible(item);
-  }, [item, onAudioVisible]);
+  useOnceAudioVisible(item, onAudioVisible);
   const Icon = TYPE_ICON[item.displayType];
-  const dateLabel =
-    item.displayDateSource === 'event'
-      ? 'Published'
-      : item.displayDateSource === 'blob-uploaded'
-        ? 'Uploaded'
-        : 'Discovered';
+  const dateLabel = DATE_LABEL[item.displayDateSource] ?? 'Discovered';
   const AvailabilityIcon = AVAILABILITY_ICON[item.availabilityState];
   const availabilityLabel = AVAILABILITY_LABEL[item.availabilityState];
   // When the title is only the kind label, the meta line would repeat it.

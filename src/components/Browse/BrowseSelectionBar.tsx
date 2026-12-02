@@ -1,6 +1,6 @@
 import { CheckSquare, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { formatFileSize } from '../../utils/utils';
+import { formatFileSize, plural } from '../../utils/utils';
 import type { CatalogAction } from '../../catalog/catalog';
 import type { TimelineItem } from './browseConstants';
 
@@ -23,10 +23,10 @@ export function BrowseSelectionBar({ selectedItems, onSelectAllVisible, onClear,
       aria-label="Selected media actions"
     >
       <span className="text-sm font-medium">
-        {selectedItems.length === 1 ? '1 item selected' : `${selectedItems.length} items selected`}
+        {plural(selectedItems.length, 'item')} selected
       </span>
       <span className="font-mono text-xs text-muted-foreground">
-        {totalBlobs === 1 ? '1 file' : `${totalBlobs} files`} · {formatFileSize(totalSize)}
+        {plural(totalBlobs, 'file')} · {formatFileSize(totalSize)}
       </span>
       <div className="ml-auto flex flex-wrap items-center gap-1.5">
         <Button size="sm" variant="ghost" onClick={onSelectAllVisible}>

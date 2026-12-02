@@ -13,7 +13,7 @@ import {
 import { useNostr } from '../utils/nostr';
 import { useCatalogStatus } from '../catalog/useCatalogStatus';
 import { useServerInfo } from '../utils/useServerInfo';
-import { useUserServers, type Server } from '../utils/useUserServers';
+import { useUserServers } from '../utils/useUserServers';
 import ServerListPopup from '../components/ServerListPopup';
 import { TimelineNavigation, groupByMonth } from '../components/TimelineNavigation';
 import { queueId3Tag, type ID3Tag } from '../utils/id3';
@@ -30,6 +30,8 @@ import { useCatalogRefresh } from '../components/Browse/useCatalogRefresh';
 
 type TimelineReturnState = { timelineLocationKey?: string };
 
+const assetPath = (id: string) => `/browse/${encodeURIComponent(id)}`;
+
 export default function Timeline() {
   const { user, signEventTemplate, relaysReady } = useNostr();
   const { dispatch } = useGlobalContext();
@@ -37,16 +39,11 @@ export default function Timeline() {
   const navigate = useNavigate();
   const timelineLocationKey = (location.state as TimelineReturnState | null)?.timelineLocationKey ?? location.key;
   const status = useCatalogStatus(user?.pubkey);
-  const { serverInfo, distribution, rescan } = useServerInfo();
-  const knownServersFor = useCallback(
-    (sha256: string | undefined) => (sha256 ? (distribution[sha256]?.servers ?? []) : []),
-    [distribution]
-  );
+  const { serverInfo, knownServersFor, configuredServers, rescan } = useServerInfo();
   const { storeUserServers } = useUserServers();
   const [audioMetadata, setAudioMetadata] = useState<Record<string, ID3Tag>>({});
   const audioProjectionTimer = useRef<number | undefined>(undefined);
-  const refresh = useCatalogRefresh(user?.pubkey);
-  const { items, setItems, state: projectionState, error: projectionError, retry, version } = refresh;
+  const { items, setItems, state: projectionState, error: projectionError, retry, version } = useCatalogRefresh(user?.pubkey);
   const view = useBrowseView({
     timelineLocationKey,
     items,
@@ -86,8 +83,7 @@ export default function Timeline() {
 
   const [eventSyncGeneration, setEventSyncGeneration] = useState(0);
   const [activeMonth, setActiveMonth] = useState<string>();
-  const [bulkAction, setBulkAction] = useState<CatalogAction>();
-  const [cardAction, setCardAction] = useState<{ action: CatalogAction; item: TimelineItem }>();
+  const [dialog, setDialog] = useState<{ action: CatalogAction; item?: TimelineItem }>();
 
   // Nothing else in the app pulls the user's own events into the catalog, so without
   // this the timeline only ever holds bare files: "only media with an event" matches
@@ -167,7 +163,7 @@ export default function Timeline() {
 
   const openAsset = (assetId: string, anchorOffset?: number) => {
     saveBrowseView(assetId, anchorOffset);
-    navigate(`/browse/${encodeURIComponent(assetId)}`, { state: { timelineLocationKey } });
+    navigate(assetPath(assetId), { state: { timelineLocationKey } });
   };
 
   const monthGroups = useMemo(() => groupByMonth(filteredItems), [filteredItems]);
@@ -179,8 +175,6 @@ export default function Timeline() {
     monthScrollerRef.current = scroll;
   }, []);
   const scrollToMonth = useCallback((key: string) => monthScrollerRef.current(key), []);
-
-  const handleSaveServers = (newServers: Server[]) => storeUserServers(newServers);
 
   const handleRescan = useCallback(async () => {
     await rescan();
@@ -209,8 +203,8 @@ export default function Timeline() {
         <ServerListPopup
           isOpen={isServerListDialogOpen}
           onClose={() => setIsServerListDialogOpen(false)}
-          onSave={handleSaveServers}
-          initialServers={Object.values(serverInfo).filter(s => !s.virtual)}
+          onSave={storeUserServers}
+          initialServers={configuredServers}
         />
       </main>
     );
@@ -272,35 +266,22 @@ export default function Timeline() {
         selectedItems={selectedItems}
         onSelectAllVisible={selectAll}
         onClear={clearSelection}
-        onAction={setBulkAction}
+        onAction={action => setDialog({ action })}
       />
 
-      {bulkAction && user?.pubkey && (
+      {dialog && user?.pubkey && (
         <BrowseActionPlanDialog
           open
-          action={bulkAction}
-          assets={selectedItems}
+          action={dialog.action}
+          assets={dialog.item ? [dialog.item] : selectedItems}
           pubkey={user.pubkey}
           serverInfo={serverInfo}
           signEventTemplate={signEventTemplate}
-          onClose={() => setBulkAction(undefined)}
+          onClose={() => setDialog(undefined)}
           onDeleted={() => {
-            clearSelection();
-            setBulkAction(undefined);
+            if (!dialog.item) clearSelection();
+            setDialog(undefined);
           }}
-        />
-      )}
-
-      {cardAction && user?.pubkey && (
-        <BrowseActionPlanDialog
-          open
-          action={cardAction.action}
-          assets={[cardAction.item]}
-          pubkey={user.pubkey}
-          serverInfo={serverInfo}
-          signEventTemplate={signEventTemplate}
-          onClose={() => setCardAction(undefined)}
-          onDeleted={() => setCardAction(undefined)}
         />
       )}
 
@@ -318,13 +299,13 @@ export default function Timeline() {
               pubkey={user?.pubkey}
               monthGroups={monthGroups}
               filteredItems={filteredItems}
-              toFor={assetId => `/browse/${encodeURIComponent(assetId)}`}
+              toFor={assetPath}
               selectedAssetIds={selectedAssetIds}
               onSelect={handleSelectAsset}
               onOpen={openAsset}
               onAudioVisible={loadAudioMetadata}
               onPlayAudio={playAudio}
-              onAction={(item, action) => setCardAction({ item, action })}
+              onAction={(item, action) => setDialog({ item, action })}
               onRegisterMonthScroll={registerMonthScroll}
               onActiveMonthChange={setActiveMonth}
             />
@@ -333,10 +314,10 @@ export default function Timeline() {
               knownServersFor={knownServersFor}
               pubkey={user?.pubkey}
               items={filteredItems}
-              toFor={assetId => `/browse/${encodeURIComponent(assetId)}`}
+              toFor={assetPath}
               selectedAssetIds={selectedAssetIds}
               onSelect={handleSelectAsset}
-              onOpen={assetId => openAsset(assetId)}
+              onOpen={openAsset}
               onAudioVisible={loadAudioMetadata}
             />
           )}

@@ -142,7 +142,6 @@ export function useBrowseView(input: {
 
   const searchTerms = useMemo(() => splitSearchTerms(search), [search]);
   const hashTerms = useMemo(() => searchTerms.filter(isHashSearchTerm), [searchTerms]);
-  const textTerms = useMemo(() => searchTerms.filter(term => !isHashSearchTerm(term)), [searchTerms]);
 
   const selectedServer = selectedServerName ? serverInfo[selectedServerName] : undefined;
   const serverId = selectedServer && !selectedServer.virtual ? normalizeServerUrl(selectedServer.url) : undefined;
@@ -321,10 +320,6 @@ export function useBrowseView(input: {
     setSort,
     selectedServerName,
     setSelectedServerName,
-    searchTerms,
-    hashTerms,
-    textTerms,
-    serverId,
     lookupError,
     filteredItems,
     clearAllFilters,

@@ -6,7 +6,9 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const { retryFailedTargets } = vi.hoisted(() => ({ retryFailedTargets: vi.fn() }));
-vi.mock('../../utils/publish', () => ({ retryFailedTargets }));
+vi.mock('../../utils/publish', async importOriginal => ({ ...(await importOriginal<Record<string, unknown>>()), retryFailedTargets }));
+vi.mock('../../nostr/core', () => ({ relayPool: {} }));
+vi.mock('../../utils/nostr', () => ({ accountManager: {} }));
 
 import ServerListPopup from './index';
 

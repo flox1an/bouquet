@@ -140,12 +140,6 @@ export async function collectBlossomListPages(
   return allBlobs.map(blob => ({ ...blob, uploaded: blob.uploaded || dayjs().unix() }));
 }
 
-/**
- * Calculate SHA-256 hash of a file
- */
-export const calculateFileHash = async (file: File): Promise<string> => {
-  return await getBlobSha256(file);
-};
 
 /**
  * Check if a blob exists on a server using HEAD request

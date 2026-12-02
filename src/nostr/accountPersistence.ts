@@ -89,52 +89,27 @@ export function removeAccountFromStorage(pubkey: string): void {
   }
 }
 
-export function canRestoreExtensionAccount(): boolean {
+function canRestoreExtensionAccount(): boolean {
   return typeof window !== 'undefined' && 'nostr' in window && window.nostr !== undefined;
 }
 
-export function waitForExtension(timeoutMs: number = 3000): Promise<boolean> {
-  return new Promise(resolve => {
-    if (canRestoreExtensionAccount()) {
-      resolve(true);
-      return;
-    }
-
-    const startTime = Date.now();
-    const checkInterval = 100;
-
-    const check = () => {
-      if (canRestoreExtensionAccount()) {
-        resolve(true);
-        return;
-      }
-
-      if (Date.now() - startTime >= timeoutMs) {
-        resolve(false);
-        return;
-      }
-
-      setTimeout(check, checkInterval);
-    };
-
-    check();
-  });
+function waitForExtension(timeoutMs: number = 3000): Promise<boolean> {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const startTime = Date.now();
+  const check = () => {
+    if (canRestoreExtensionAccount()) resolve(true);
+    else if (Date.now() - startTime >= timeoutMs) resolve(false);
+    else setTimeout(check, 100);
+  };
+  check();
+  return promise;
 }
 
-export async function restoreAccount(
-  accountData: PersistedAccount,
-  skipExtensionWait: boolean = false
-): Promise<IAccount | null> {
+async function restoreAccount(accountData: PersistedAccount): Promise<IAccount | null> {
   try {
     switch (accountData.method) {
       case 'extension': {
-        if (!skipExtensionWait && !canRestoreExtensionAccount()) {
-          const extensionReady = await waitForExtension(3000);
-          if (!extensionReady) {
-            console.warn('Extension not available after waiting');
-            return null;
-          }
-        } else if (skipExtensionWait && !canRestoreExtensionAccount()) {
+        if (!canRestoreExtensionAccount()) {
           console.warn('Extension not available');
           return null;
         }
@@ -205,7 +180,7 @@ export async function restoreAccountsToManager(accountManager: AccountManager): 
   const restoredAccounts: IAccount[] = [];
 
   for (const accountData of persistedAccounts) {
-    const account = await restoreAccount(accountData, true);
+    const account = await restoreAccount(accountData);
     if (account) {
       restoredAccounts.push(account);
       accountManager.addAccount(account);
@@ -224,11 +199,3 @@ export async function restoreAccountsToManager(accountManager: AccountManager): 
   }
 }
 
-export function clearAllAccounts(): void {
-  try {
-    localStorage.removeItem(STORAGE_KEY_ACCOUNTS);
-    localStorage.removeItem(STORAGE_KEY_ACTIVE);
-  } catch (error) {
-    console.error('Failed to clear accounts:', error);
-  }
-}

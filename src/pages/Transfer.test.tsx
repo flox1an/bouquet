@@ -7,14 +7,15 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { Transfer } from './Transfer';
 import type { ServerInfo } from '../utils/useServerInfo';
+import type * as TransferModule from '../utils/transfer';
 
 let currentServerInfo: Record<string, ServerInfo> = {};
 
 vi.mock('../utils/useServerInfo', () => ({
   useServerInfo: () => ({
     serverInfo: currentServerInfo,
+    configuredServers: Object.values(currentServerInfo).filter(s => !s.virtual),
     distribution: {},
-    setMirrorSupported: vi.fn(),
     rescan: vi.fn(),
   }),
 }));
@@ -32,7 +33,8 @@ vi.mock('../utils/useUserServers', () => ({
 }));
 
 const mockTransferBlob = vi.fn();
-vi.mock('../utils/transfer', () => ({
+vi.mock('../utils/transfer', async importOriginal => ({
+  ...(await importOriginal<typeof TransferModule>()),
   transferBlob: (...args: unknown[]) => mockTransferBlob(...args),
 }));
 
@@ -62,7 +64,6 @@ const baseServer = (overrides: Partial<ServerInfo>): ServerInfo => ({
   isLoading: false,
   isError: false,
   blobs: [],
-  features: {},
   ...overrides,
 });
 

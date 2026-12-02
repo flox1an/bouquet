@@ -21,7 +21,7 @@ const AVAILABILITY_OPTIONS = Object.entries(AVAILABILITY_LABEL) as Array<[Availa
 
 const ANY_SERVER = '__all__';
 
-type BrowseFilterMenuProps = {
+export type BrowseFilterMenuProps = {
   servers: ServerInfo[];
   selectedServerName?: string;
   onServerChange: (name: string | undefined) => void;

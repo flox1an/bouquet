@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import React, { useState, useEffect } from 'react';
 import { Server, type StoreServersResult } from '../../utils/useUserServers';
-import { retryFailedTargets, type PublishResult } from '../../utils/publish';
+import { publishNeedsRetry, publishOk, publishStatusLabel, retryFailedTargets } from '../../utils/publish';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,37 +36,16 @@ interface ServerListPopupProps {
 
 const LIST_LABEL = { blossom: 'Blossom server list', nip96: 'NIP-96 server list' } as const;
 
-function publishFailed(result: PublishResult): boolean {
-  return result.verdict === 'partial' || result.verdict === 'failed';
-}
-
-function publishStatusLabel(result: PublishResult): string {
-  switch (result.verdict) {
-    case 'delivered':
-      return 'Delivered';
-    case 'disabled':
-      return 'Skipped (publishing disabled)';
-    case 'partial':
-      return `Partial (${result.targets.filter(t => t.ok).length}/${result.targets.length} relays)`;
-    case 'failed':
-      return 'Failed';
-  }
-}
-
-function publishSucceeded(result: PublishResult): boolean {
-  return result.verdict === 'delivered' || result.verdict === 'disabled';
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Could not sign the server lists.';
 }
 
 function allListsSucceeded(result: StoreServersResult): boolean {
-  return publishSucceeded(result.blossom) && publishSucceeded(result.nip96);
+  return publishOk(result.blossom) && publishOk(result.nip96);
 }
 
 function hasFailedList(result: StoreServersResult): boolean {
-  return publishFailed(result.blossom) || publishFailed(result.nip96);
+  return publishNeedsRetry(result.blossom) || publishNeedsRetry(result.nip96);
 }
 
 const ServerListPopup: React.FC<ServerListPopupProps> = ({ isOpen, onClose, onSave, initialServers }) => {
@@ -113,29 +92,22 @@ const ServerListPopup: React.FC<ServerListPopupProps> = ({ isOpen, onClose, onSa
     setRemovedServers(removedServers.filter(removedServer => removedServer.server.url !== server.url));
   };
 
-  const handleMoveUp = (index: number) => {
-    if (index > 0) {
+  const move = (index: number, delta: number) => {
+    const target = index + delta;
+    if (target >= 0 && target < servers.length) {
       const newServers = [...servers];
-      [newServers[index], newServers[index - 1]] = [newServers[index - 1], newServers[index]];
+      [newServers[index], newServers[target]] = [newServers[target], newServers[index]];
       setServers(newServers);
     }
   };
 
-  const handleMoveDown = (index: number) => {
-    if (index < servers.length - 1) {
-      const newServers = [...servers];
-      [newServers[index], newServers[index + 1]] = [newServers[index + 1], newServers[index]];
-      setServers(newServers);
-    }
-  };
-
-  const handleSave = async () => {
+  const run = async (fn: () => Promise<StoreServersResult>, clearResult: boolean) => {
     if (saving) return;
     setSaving(true);
     setSigningError(undefined);
-    setSaveResult(undefined);
+    if (clearResult) setSaveResult(undefined);
     try {
-      const result = await onSave(servers);
+      const result = await fn();
       setSaveResult(result);
       if (allListsSucceeded(result)) onClose();
     } catch (error) {
@@ -144,24 +116,15 @@ const ServerListPopup: React.FC<ServerListPopupProps> = ({ isOpen, onClose, onSa
       setSaving(false);
     }
   };
-
-  const handleRetry = async () => {
-    if (!saveResult || saving) return;
-    setSaving(true);
-    setSigningError(undefined);
-    try {
-      const result = {
-        blossom: publishFailed(saveResult.blossom) ? await retryFailedTargets(saveResult.blossom) : saveResult.blossom,
-        nip96: publishFailed(saveResult.nip96) ? await retryFailedTargets(saveResult.nip96) : saveResult.nip96,
-      };
-      setSaveResult(result);
-      if (allListsSucceeded(result)) onClose();
-    } catch (error) {
-      setSigningError(errorMessage(error));
-    } finally {
-      setSaving(false);
-    }
+  const handleSave = () => run(() => onSave(servers), true);
+  const handleRetry = () => {
+    if (!saveResult) return;
+    return run(async () => ({
+      blossom: publishNeedsRetry(saveResult.blossom) ? await retryFailedTargets(saveResult.blossom) : saveResult.blossom,
+      nip96: publishNeedsRetry(saveResult.nip96) ? await retryFailedTargets(saveResult.nip96) : saveResult.nip96,
+    }), false);
   };
+  const retrying = saveResult && hasFailedList(saveResult);
 
   const shortenUrl = (url: string, maxLength = 44) => {
     const normalized = url.replace(/^https?:\/\//, '');
@@ -224,7 +187,7 @@ const ServerListPopup: React.FC<ServerListPopupProps> = ({ isOpen, onClose, onSa
                           size="icon"
                           className="h-8 w-8"
                           disabled={index === 0}
-                          onClick={() => handleMoveUp(index)}
+                          onClick={() => move(index, -1)}
                           title="Move up"
                         >
                           <ArrowUp className="h-4 w-4" />
@@ -234,7 +197,7 @@ const ServerListPopup: React.FC<ServerListPopupProps> = ({ isOpen, onClose, onSa
                           size="icon"
                           className="h-8 w-8"
                           disabled={index === servers.length - 1}
-                          onClick={() => handleMoveDown(index)}
+                          onClick={() => move(index, 1)}
                           title="Move down"
                         >
                           <ArrowDown className="h-4 w-4" />
@@ -331,18 +294,12 @@ const ServerListPopup: React.FC<ServerListPopupProps> = ({ isOpen, onClose, onSa
             onValueChange={value => setNewServerType(value as 'blossom' | 'nip96')}
             className="flex gap-4"
           >
-            <div className="flex items-center space-x-2">
-              <RadioGroupItem value="blossom" id="blossom" />
-              <Label htmlFor="blossom" className="cursor-pointer font-normal">
-                Blossom
-              </Label>
-            </div>
-            <div className="flex items-center space-x-2">
-              <RadioGroupItem value="nip96" id="nip96" />
-              <Label htmlFor="nip96" className="cursor-pointer font-normal">
-                NIP-96
-              </Label>
-            </div>
+            {([['blossom', 'Blossom'], ['nip96', 'NIP-96']] as const).map(([value, label]) => (
+              <div key={value} className="flex items-center space-x-2">
+                <RadioGroupItem value={value} id={value} />
+                <Label htmlFor={value} className="cursor-pointer font-normal">{label}</Label>
+              </div>
+            ))}
           </RadioGroup>
         </div>
 
@@ -359,7 +316,7 @@ const ServerListPopup: React.FC<ServerListPopupProps> = ({ isOpen, onClose, onSa
             {(['blossom', 'nip96'] as const).map(kind => {
               const result = saveResult[kind];
               return (
-                <p key={kind} className={publishFailed(result) ? 'text-destructive' : undefined}>
+                <p key={kind} className={publishNeedsRetry(result) ? 'text-destructive' : undefined}>
                   {LIST_LABEL[kind]}: {publishStatusLabel(result)}
                 </p>
               );
@@ -371,13 +328,13 @@ const ServerListPopup: React.FC<ServerListPopupProps> = ({ isOpen, onClose, onSa
           <Button variant="outline" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button onClick={saveResult && hasFailedList(saveResult) ? handleRetry : handleSave} disabled={saving}>
+          <Button onClick={retrying ? handleRetry : handleSave} disabled={saving}>
             {saving ? (
               <>
                 <Loader2 className="mr-1 h-4 w-4 animate-spin" />
                 Saving…
               </>
-            ) : saveResult && hasFailedList(saveResult) ? (
+            ) : retrying ? (
               <>
                 <RotateCw className="mr-1 h-4 w-4" />
                 Retry failed

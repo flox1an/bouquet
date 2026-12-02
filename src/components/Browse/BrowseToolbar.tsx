@@ -6,11 +6,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { ServerInfo } from '../../utils/useServerInfo';
 import type { TimelineSort, TimelineSortField } from '../../catalog/catalog';
 import { SORT_FIELD_OPTIONS, TYPE_FILTERS, type TypeFilter } from './browseConstants';
-import { BrowseFilterMenu, type AvailabilityFilter } from './BrowseFilterMenu';
+import { BrowseFilterMenu, type BrowseFilterMenuProps } from './BrowseFilterMenu';
 
 export type BrowseDisplayMode = 'media' | 'list';
 
-type BrowseToolbarProps = {
+type BrowseToolbarProps = Omit<BrowseFilterMenuProps, 'servers'> & {
   search: string;
   onSearchChange: (value: string) => void;
   displayMode: BrowseDisplayMode;
@@ -20,19 +20,7 @@ type BrowseToolbarProps = {
   sort: TimelineSort;
   onSortChange: (value: TimelineSort) => void;
   servers: ServerInfo[];
-  selectedServerName?: string;
-  onServerChange: (name: string | undefined) => void;
   onRescan: () => Promise<unknown>;
-  eventOnly: boolean;
-  onEventOnlyChange: (value: boolean) => void;
-  unlinkedOnly: boolean;
-  onUnlinkedOnlyChange: (value: boolean) => void;
-  groupRepeated: boolean;
-  onGroupRepeatedChange: (value: boolean) => void;
-  descriptiveOnly: boolean;
-  onDescriptiveOnlyChange: (value: boolean) => void;
-  availabilityFilter: AvailabilityFilter[];
-  onAvailabilityFilterChange: (value: AvailabilityFilter[]) => void;
   matchingCount: number;
   knownCount: number;
 };
@@ -47,21 +35,10 @@ export function BrowseToolbar({
   sort,
   onSortChange,
   servers,
-  selectedServerName,
-  onServerChange,
   onRescan,
-  eventOnly,
-  onEventOnlyChange,
-  unlinkedOnly,
-  groupRepeated,
-  onGroupRepeatedChange,
-  onUnlinkedOnlyChange,
-  descriptiveOnly,
-  onDescriptiveOnlyChange,
-  availabilityFilter,
-  onAvailabilityFilterChange,
   matchingCount,
   knownCount,
+  ...filterProps
 }: BrowseToolbarProps) {
   const realServers = servers.filter(server => !server.virtual);
   const [isRescanning, setIsRescanning] = useState(false);
@@ -175,21 +152,7 @@ export function BrowseToolbar({
         </Button>
 
         <div className="shrink-0">
-          <BrowseFilterMenu
-            servers={realServers}
-            selectedServerName={selectedServerName}
-            onServerChange={onServerChange}
-            eventOnly={eventOnly}
-            onEventOnlyChange={onEventOnlyChange}
-            unlinkedOnly={unlinkedOnly}
-            onUnlinkedOnlyChange={onUnlinkedOnlyChange}
-            groupRepeated={groupRepeated}
-            onGroupRepeatedChange={onGroupRepeatedChange}
-            descriptiveOnly={descriptiveOnly}
-            onDescriptiveOnlyChange={onDescriptiveOnlyChange}
-            availabilityFilter={availabilityFilter}
-            onAvailabilityFilterChange={onAvailabilityFilterChange}
-          />
+          <BrowseFilterMenu {...filterProps} servers={realServers} />
         </div>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">

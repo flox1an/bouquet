@@ -7,7 +7,6 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { AccountManager } from 'applesauce-accounts';
 import { registerCommonAccountTypes, ReadonlyAccount } from 'applesauce-accounts/accounts';
 import { AccountsProvider, EventStoreProvider } from 'applesauce-react/providers';
-import { useActiveAccount } from 'applesauce-react/hooks';
 
 // Local imports
 import { eventStore, connectToRelays, mergeRelays } from '../nostr/core';
@@ -217,7 +216,3 @@ export const NostrProvider = ({ children }: { children: React.ReactElement }) =>
 
 export const useNostr = () => useContext(NostrContext);
 
-export const useSigner = () => {
-  const activeAccount = useActiveAccount();
-  return activeAccount?.signer;
-};

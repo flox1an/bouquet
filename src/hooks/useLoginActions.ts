@@ -1,6 +1,5 @@
 import { nip19 } from 'nostr-tools';
 import { decrypt } from 'nostr-tools/nip49';
-import { bytesToHex } from '@noble/hashes/utils.js';
 import { useAccountManager } from 'applesauce-react/hooks';
 import { ExtensionAccount, NostrConnectAccount, PrivateKeyAccount } from 'applesauce-accounts/accounts';
 import { ExtensionSigner, NostrConnectSigner } from 'applesauce-signers';
@@ -8,7 +7,6 @@ import {
   saveAccountToStorage,
   saveActiveAccount,
   removeAccountFromStorage,
-  clearAllAccounts,
 } from '../nostr/accountPersistence';
 import { usePasswordPrompt } from '../components/PasswordPromptProvider';
 
@@ -70,7 +68,7 @@ export function useLoginActions() {
       throw new Error('Private key is required');
     }
 
-    let hexPrivkey: string;
+    let privateKey: Uint8Array;
 
     if (key.startsWith('ncryptsec')) {
       const password = await promptPassword({
@@ -81,14 +79,14 @@ export function useLoginActions() {
       if (password === null) {
         throw new Error('Password is required for encrypted keys');
       }
-      hexPrivkey = bytesToHex(decrypt(key, password));
+      privateKey = decrypt(key, password);
     } else if (key.startsWith('nsec')) {
       try {
         const decoded = nip19.decode(key);
         if (decoded.type !== 'nsec') {
           throw new Error('Invalid nsec format');
         }
-        hexPrivkey = bytesToHex(decoded.data);
+        privateKey = decoded.data;
       } catch {
         throw new Error('Failed to decode nsec. Please check the format.');
       }
@@ -96,7 +94,7 @@ export function useLoginActions() {
       throw new Error('Unknown private key format. Use nsec or ncryptsec.');
     }
 
-    const account = PrivateKeyAccount.fromKey(hexPrivkey);
+    const account = PrivateKeyAccount.fromKey(privateKey);
     const pubkey = await account.signer.getPublicKey();
 
     accountManager.addAccount(account);
@@ -123,19 +121,11 @@ export function useLoginActions() {
     }
   };
 
-  const logoutAll = (): void => {
-    clearAllAccounts();
-    for (const account of [...accountManager.accounts]) {
-      accountManager.removeAccount(account);
-    }
-    accountManager.clearActive();
-  };
 
   return {
     extension,
     bunker,
     nsec,
     logout,
-    logoutAll,
   };
 }

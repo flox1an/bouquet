@@ -3,6 +3,13 @@ import { BlobDescriptor, EventTemplate, SignedEvent } from 'blossom-client-sdk';
 import { downloadBlossomBlob } from './blossom';
 import { mediaServer, MediaServerError } from './server';
 import { Server } from './useUserServers';
+import { getCatalogClient } from '../catalog/catalogClient';
+
+export const ingestOnComplete = (pubkey: string | undefined, server: Server) =>
+  (blob: BlobDescriptor, method: 'mirror' | 'upload') => {
+    if (!pubkey) return;
+    return getCatalogClient().ingestUpload(pubkey, { url: server.url, type: server.type }, blob, method === 'mirror').catch(() => undefined);
+  };
 
 export type TransferPhase = 'validating' | 'mirroring' | 'downloading' | 'uploading' | 'completed' | 'error';
 

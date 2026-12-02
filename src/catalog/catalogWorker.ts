@@ -11,21 +11,12 @@ type WorkerPort = {
 
 type BridgedLoader = { __bridge: number };
 
-function route<A extends unknown[]>(fn: (...args: A) => unknown): (...args: unknown[]) => unknown {
-  return (...args: unknown[]) => fn(...(args as A));
-}
-
 export function createCatalogWorkerHost(port: WorkerPort, catalog: Catalog) {
-  catalog.onChanged = pubkey => {
-    port.postMessage({ event: 'changed', pubkey });
+  catalog.onChanged = () => {
+    port.postMessage({ event: 'changed' });
   };
-  const implementations = Object.fromEntries(
-    catalogMethodNames.map(method => [
-      method,
-      route((...args: unknown[]) => (catalog[method] as (...values: unknown[]) => unknown).apply(catalog, args)),
-    ])
-  ) as Record<string, (...args: unknown[]) => unknown>;
-  const hydrateLoaders = (callId: number, args: unknown[]) =>
+  const allowed = new Set<string>(catalogMethodNames);
+  const hydrateLoaders = (args: unknown[]) =>
     args.map(arg => {
       if (!arg || typeof arg !== 'object' || !('__bridge' in (arg as BridgedLoader))) return arg;
       const bridgeId = (arg as BridgedLoader).__bridge;
@@ -38,16 +29,16 @@ export function createCatalogWorkerHost(port: WorkerPort, catalog: Catalog) {
           else resolve(event.data.result);
         };
         port.addEventListener('message', onMessage);
-        port.postMessage({ event: 'bridge', callId, bridgeId, args: loaderArgs });
+        port.postMessage({ event: 'bridge', bridgeId, args: loaderArgs });
         return promise;
       };
     });
   port.onmessage = async event => {
     const { id, method, args } = event.data as { id: number; method: string; args: unknown[] };
     try {
-      const implementation = implementations[method];
-      if (!implementation) throw new Error(`Unknown catalog method ${method}`);
-      port.postMessage({ id, result: await implementation(...hydrateLoaders(id, args)) });
+      if (!allowed.has(method)) throw new Error(`Unknown catalog method ${method}`);
+      const implementation = catalog[method as (typeof catalogMethodNames)[number]] as (...args: unknown[]) => unknown;
+      port.postMessage({ id, result: await implementation.apply(catalog, hydrateLoaders(args)) });
     } catch (error) {
       port.postMessage({
         id,

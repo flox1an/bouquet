@@ -101,7 +101,6 @@ const server = (name: string, url: string): ServerInfo =>
     lastChange: 0,
     isLoading: false,
     isError: false,
-    features: {},
   }) as ServerInfo;
 
 const renderDialog = (

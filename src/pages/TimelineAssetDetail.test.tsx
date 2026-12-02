@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import TimelineAssetDetail from './TimelineAssetDetail';
 import type { TimelineAssetDetail as TimelineAssetDetailType } from '../catalog/catalog';
+import type { ServerInfo } from '../utils/useServerInfo';
 
 const mockGetCatalogTimelineAsset = vi.fn();
 const mockIngestAuthoredEvents = vi.fn().mockResolvedValue(undefined);
@@ -39,9 +40,12 @@ vi.mock('../utils/nostr', () => ({
   }),
 }));
 
-const mockUseServerInfo = vi.fn(() => ({ distribution: {}, serverInfo: {} }));
+const mockUseServerInfo = vi.fn((): { distribution: Record<string, never>; serverInfo: Record<string, ServerInfo> } => ({ distribution: {}, serverInfo: {} }));
 vi.mock('../utils/useServerInfo', () => ({
-  useServerInfo: () => mockUseServerInfo(),
+  useServerInfo: () => {
+    const info = mockUseServerInfo();
+    return { ...info, knownServersFor: () => [], configuredServers: Object.values(info.serverInfo).filter(s => !s.virtual) };
+  },
 }));
 
 const mockDispatch = vi.fn();
@@ -189,7 +193,7 @@ describe('TimelineAssetDetail storage actions', () => {
 
 const HASH = 'a'.repeat(64);
 
-const serverInfoFixture = (over: Partial<import('../utils/useServerInfo').ServerInfo>) => ({
+const serverInfoFixture = (over: Partial<ServerInfo>) => ({
   name: 'server.example',
   url: 'https://server.example',
   type: 'blossom' as const,
@@ -199,7 +203,6 @@ const serverInfoFixture = (over: Partial<import('../utils/useServerInfo').Server
   count: 0,
   size: 0,
   lastChange: 0,
-  features: {},
   ...over,
 });
 

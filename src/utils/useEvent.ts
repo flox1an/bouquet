@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { use$ } from 'applesauce-react/hooks';
 import { createTimelineLoader } from 'applesauce-loaders/loaders';
 import type { Filter, NostrEvent } from 'nostr-tools';
 import { map } from 'rxjs/operators';
 import { eventStore, relayPool, cacheRequest, mergeRelays } from '../nostr/core';
-import { hashSha256 } from './utils';
 import { SubscriptionOptions } from './useEvents';
 import { useNostr } from './nostr';
 
@@ -13,14 +12,13 @@ export default function useEvent(
   opts?: SubscriptionOptions & { waitForRelays?: boolean },
   relays?: string[]
 ): { data: NostrEvent | undefined; isLoading: boolean; isSuccess: boolean } {
-  const subscriptionRef = useRef<{ unsubscribe: () => void } | null>(null);
   // Loader finished (EOSE or timeout) without the store necessarily holding a match: stop reporting "loading".
   const [loaderDone, setLoaderDone] = useState(false);
   const { user, relaysReady } = useNostr();
 
   const effectiveRelays = useMemo(() => mergeRelays(relays || user?.relayUrls), [relays, user?.relayUrls]);
 
-  const id = useMemo(() => hashSha256(filter), [filter]);
+  const id = useMemo(() => JSON.stringify(filter), [filter]);
 
   // Determine if we should wait for relays to be ready
   const shouldWaitForRelays = opts?.waitForRelays !== false && !!user && !relaysReady;
@@ -31,8 +29,6 @@ export default function useEvent(
       return;
     }
 
-    // Clean up previous subscription
-    subscriptionRef.current?.unsubscribe();
     setLoaderDone(false);
 
     const loader = createTimelineLoader(relayPool, effectiveRelays, filter, {
@@ -49,13 +45,10 @@ export default function useEvent(
       },
     });
 
-    subscriptionRef.current = sub;
-
     return () => {
       sub.unsubscribe();
-      subscriptionRef.current = null;
     };
-    // NOTE: `id` is a content hash of normalizedFilter, so the filter IS tracked here.
+    // `id` tracks the filter contents without resubscribing on each inline literal.
     // Do not "fix" the exhaustive-deps warning by depending on the filter object: any
     // caller passing an inline filter literal would then resubscribe on every render.
   }, [id, opts?.disable, shouldWaitForRelays, effectiveRelays]);

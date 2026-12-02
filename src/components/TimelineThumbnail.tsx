@@ -92,10 +92,7 @@ function parseBlossomUrl(url: string): { sha256: string; ext?: string; host: str
   }
 }
 
-type ThumbnailSource = {
-  url: string;
-  kind: 'image' | 'video';
-};
+type ThumbnailSource = { url: string };
 
 type ThumbnailItem = Pick<
   TimelineProjection,
@@ -113,29 +110,19 @@ export type KnownServersFor = (sha256: string | undefined) => readonly string[];
 function sourcesFor(item: ThumbnailItem, knownServersFor: KnownServersFor): ThumbnailSource[] {
   const proxied = (url: string, sha256: string | undefined, extensionHint?: string) =>
     proxiedThumbnailUrl(url, item.eventAuthor, knownServersFor(sha256), extensionHint);
+  const pair = (url: string, sha256: string | undefined) => [{ url: proxied(url, sha256) }, { url }];
   if (item.displayType === 'image') {
     const imageUrl = item.previewUrl ?? item.primaryUrl;
     const sha256 = item.previewUrl ? item.previewBlobSha256 : item.primaryBlobSha256;
-    return imageUrl
-      ? [
-          { url: proxied(imageUrl, sha256), kind: 'image' },
-          { url: imageUrl, kind: 'image' },
-        ]
-      : [];
+    return imageUrl ? pair(imageUrl, sha256) : [];
   }
   if (item.displayType === 'video') {
-    const previewSources = item.previewUrl
-      ? [
-          { url: proxied(item.previewUrl, item.previewBlobSha256), kind: 'image' as const },
-          { url: item.previewUrl, kind: 'image' as const },
-        ]
-      : [];
+    const previewSources = item.previewUrl ? pair(item.previewUrl, item.previewBlobSha256) : [];
     const videoFrame =
       item.primaryUrl && item.primaryUrl !== item.previewUrl
         ? [
             {
               url: proxied(item.primaryUrl, item.primaryBlobSha256, extensionFor(item.displayMimeType)),
-              kind: 'video' as const,
             },
           ]
         : [];
@@ -146,7 +133,6 @@ function sourcesFor(item: ThumbnailItem, knownServersFor: KnownServersFor): Thum
       ? [
           {
             url: proxied(item.primaryUrl, item.primaryBlobSha256, extensionFor(item.displayMimeType)),
-            kind: 'image' as const,
           },
         ]
       : [];

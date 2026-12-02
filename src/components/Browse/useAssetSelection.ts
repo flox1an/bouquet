@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 
-export type HandleSelectAssetType = (
+type HandleSelectAssetType = (
   assetId: string,
   event?: React.MouseEvent<HTMLElement> | React.ChangeEvent<HTMLInputElement>
 ) => void;
@@ -42,7 +42,5 @@ export function useAssetSelection(orderedAssetIds: string[]) {
     });
   };
 
-  const selectedCount = Object.values(selectedAssetIds).filter(Boolean).length;
-
-  return { selectedAssetIds, setSelectedAssetIds, handleSelectAsset, clearSelection, selectAll, selectedCount };
+  return { selectedAssetIds, handleSelectAsset, clearSelection, selectAll };
 }

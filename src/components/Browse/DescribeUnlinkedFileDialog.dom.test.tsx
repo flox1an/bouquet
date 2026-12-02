@@ -9,7 +9,7 @@ const { signAndPublish, retryFailedTargets } = vi.hoisted(() => ({
   signAndPublish: vi.fn(),
   retryFailedTargets: vi.fn(),
 }));
-vi.mock('../../utils/publish', () => ({ signAndPublish, retryFailedTargets }));
+vi.mock('../../utils/publish', async importOriginal => ({ ...(await importOriginal<Record<string, unknown>>()), signAndPublish, retryFailedTargets }));
 vi.mock('../../utils/nostr', () => ({
   useNostr: () => ({ user: { pubkey: 'p'.repeat(64), relayUrls: ['wss://relay.example'] } }),
 }));

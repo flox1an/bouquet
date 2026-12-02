@@ -1,8 +1,8 @@
 import type { BlobDescriptor } from 'blossom-client-sdk';
-import { runTasks, type RunResult } from '../utils/run';
+import { runTasks } from '../utils/run';
 import { MediaServerError, type MediaServer } from '../utils/server';
 import { buildReplicaOps, type ReplicaOp, type ReplicaProbe } from './advanced';
-import type { AssetReplica, BlobRemoval, CatalogAction, CatalogServerType } from './catalog';
+import type { BlobRemoval, Catalog, CatalogAction, CatalogServerType } from './catalog';
 export type ActionRunPlan = {
   action: CatalogAction;
   allowed: { assetId: string; title: string; targets: string[] }[];
@@ -22,27 +22,7 @@ export type DeleteTask = {
   size?: number;
 };
 export type SignEventTemplate = Parameters<Pick<MediaServer, 'delete'>['delete']>[1];
-export type ActionCatalog = {
-  planCatalogAction(
-    pubkey: string,
-    assetId: string,
-    action: CatalogAction
-  ): Promise<{ allowed: boolean; reason?: string; targets: string[] }>;
-  getAssetReplicaMap(pubkey: string, assetId: string): Promise<AssetReplica[]>;
-  recordBlobsRemoved(pubkey: string, removals: BlobRemoval[]): Promise<void>;
-  ingestUpload(
-    pubkey: string,
-    server: { url: string; type: CatalogServerType },
-    descriptor: BlobDescriptor,
-    overwrite?: boolean
-  ): Promise<unknown>;
-  refreshReplicaAvailability(
-    pubkey: string,
-    probe: ReplicaProbe,
-    maxChecks?: number,
-    hashes?: string[]
-  ): Promise<unknown>;
-};
+export type ActionCatalog = Pick<Catalog, 'planCatalogAction' | 'getAssetReplicaMap' | 'recordBlobsRemoved' | 'ingestUpload' | 'refreshReplicaAvailability'>;
 
 export async function planActionRun(
   catalog: ActionCatalog,
@@ -75,11 +55,11 @@ export async function planActionRun(
   const replicaMaps = await Promise.all(allowed.map(plan => catalog.getAssetReplicaMap(args.pubkey, plan.assetId)));
   const destinationServerId = args.destinationUrl; // callers pass an already-normalized id
 
-  const ops = replicaMaps.flatMap(map => buildReplicaOps(map, destinationServerId) as ReplicaOp[]);
+  const ops = args.action === 'delete' ? [] : replicaMaps.flatMap(map => buildReplicaOps(map, destinationServerId));
 
   const byKey = new Map<string, DeleteTask>();
-  allowed.forEach((_plan, index) => {
-    for (const replica of replicaMaps[index]) {
+  if (args.action === 'delete') {
+    for (const replica of replicaMaps.flat()) {
       for (const source of replica.sources) {
         const key = `${replica.sha256}:${source.serverId}`;
         if (byKey.has(key)) continue;
@@ -92,15 +72,15 @@ export async function planActionRun(
         });
       }
     }
-  });
+  }
 
   return {
     action: args.action,
     allowed,
     blocked,
     targetHashes: [...new Set(allowed.flatMap(plan => plan.targets))],
-    deleteTasks: args.action === 'delete' ? [...byKey.values()] : [],
-    ops: args.action === 'delete' ? [] : ops,
+    deleteTasks: [...byKey.values()],
+    ops,
   };
 }
 
@@ -141,7 +121,7 @@ export async function executeDeleteRun(
   const emit = (task: DeleteTask, state: RunRowState, message?: string) =>
     deps.onRow?.({ key: `${task.hash}:${task.serverId}`, sha256: task.hash, serverId: task.serverId, state, message });
 
-  const result: RunResult<void> = await runTasks(
+  const result = await runTasks(
     plan.deleteTasks,
     async task => {
       emit(task, 'running');
@@ -205,7 +185,7 @@ export async function executeTransferRun(
       message,
     });
 
-  const result: RunResult<void> = await runTasks(
+  const result = await runTasks(
     plan.ops,
     async op => {
       emit(op, 'running');

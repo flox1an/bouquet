@@ -105,10 +105,7 @@ export const subscriptionMethod: NostrSubscriptionMethod = (relays: string[], fi
     .pipe(filter((response): response is NostrEvent => typeof response !== 'string' && 'kind' in response));
 };
 
-export const publishMethod: NostrPublishMethod = async (relays: string[], event: NostrEvent) => {
-  const results = await relayPool.publish(relays, event);
-  return results;
-};
+export const publishMethod: NostrPublishMethod = (relays: string[], event: NostrEvent) => relayPool.publish(relays, event);
 
 // Set global methods for NostrConnectSigner
 NostrConnectSigner.subscriptionMethod = subscriptionMethod;
@@ -116,7 +113,5 @@ NostrConnectSigner.publishMethod = publishMethod;
 
 // Connect to relays function
 export function connectToRelays(relays: string[] = DEFAULT_RELAYS) {
-  for (const url of relays) {
-    relayPool.relay(url);
-  }
+  relays.forEach(url => relayPool.relay(url));
 }

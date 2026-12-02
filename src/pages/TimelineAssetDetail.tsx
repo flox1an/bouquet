@@ -48,6 +48,7 @@ function sameHost(a: string, b: string): boolean {
 }
 
 type ServerCopyRow = { name: string; state: CopyState; url?: string };
+type LiveResult = { serverId: string; state: string; httpStatus?: number };
 
 /** One row per configured server, using only URLs the catalog already recorded
     (from a server listing or an event tag) - never a synthesized `${server}/${sha256}`,
@@ -56,7 +57,7 @@ function serverCopyRows(
   sha256: string,
   urls: string[],
   servers: ServerInfo[],
-  liveResults: Array<{ serverId: string; state: string; httpStatus?: number }> | undefined
+  liveResults: LiveResult[] | undefined
 ): ServerCopyRow[] {
   return servers.map(server => {
     const matchedUrl = urls.find(url => sameHost(url, server.url));
@@ -94,12 +95,8 @@ export default function TimelineAssetDetail() {
   const { toast } = useToast();
   const [reportOpen, setReportOpen] = useState(false);
   const [describeOpen, setDescribeOpen] = useState(false);
-  const { distribution, serverInfo } = useServerInfo();
+  const { knownServersFor, configuredServers, serverInfo } = useServerInfo();
   const { dispatch } = useGlobalContext();
-  const knownServersFor = useCallback(
-    (sha256: string | undefined) => (sha256 ? (distribution[sha256]?.servers ?? []) : []),
-    [distribution]
-  );
   const { assetId } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -109,9 +106,7 @@ export default function TimelineAssetDetail() {
   const [descExpanded, setDescExpanded] = useState(false);
   const [availableChecked, setAvailableChecked] = useState(false);
   const [checkingAvailability, setCheckingAvailability] = useState(false);
-  const [serverResults, setServerResults] = useState<
-    Record<string, Array<{ serverId: string; state: string; httpStatus?: number }>>
-  >({});
+  const [serverResults, setServerResults] = useState<Record<string, LiveResult[]>>({});
   const [rawEventOpen, setRawEventOpen] = useState(false);
   const [detailAction, setDetailAction] = useState<'mirror' | 'delete'>();
   const availabilityStarted = useRef(false);
@@ -269,7 +264,6 @@ export default function TimelineAssetDetail() {
     await getCatalogClient().ingestAuthoredEvents(user.pubkey, [event], mergeRelays(user.relayUrls)[0] ?? '');
     setLoadAttempt(attempt => attempt + 1);
   };
-  const configuredServers = Object.values(serverInfo).filter(server => !server.virtual);
   const playAudio = () => {
     if (!projection.primaryUrl) return;
     dispatch({ type: 'SET_CURRENT_SONG', song: { url: projection.primaryUrl } });
@@ -387,7 +381,7 @@ export default function TimelineAssetDetail() {
                       {subtitle && <p>{subtitle}</p>}
                       {body && <NostrText text={body} />}
                     </div>
-                    {(subtitle || body) && (subtitle?.length ?? 0) + (body?.length ?? 0) > 200 && (
+                    {(subtitle?.length ?? 0) + (body?.length ?? 0) > 200 && (
                       <button
                         onClick={() => setDescExpanded(v => !v)}
                         className="mt-1 text-xs text-primary underline-offset-4 hover:underline"

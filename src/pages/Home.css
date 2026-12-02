@@ -1,9 +1,0 @@
-@reference "../index.css";
-
-body h2 {
-  @apply text-2xl text-foreground;
-}
-
-body h2 svg {
-  @apply w-8 inline align-text-bottom;
-}

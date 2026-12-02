@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
 import { useNostr } from '../utils/nostr';
-import { nip19 } from 'nostr-tools';
 import type { Filter, NostrEvent } from 'nostr-tools';
 import { USER_BLOSSOM_SERVER_LIST_KIND } from 'blossom-client-sdk';
 import useEvent from './useEvent';
@@ -28,6 +27,14 @@ const getMatchingTags = (event: NostrEvent | undefined, tagName: string): string
   return event.tags.filter(t => t[0] === tagName);
 };
 
+const toServer = (value: string, type: ServerType): Server => {
+  const url = value.toLocaleLowerCase().replace(/\/$/, '');
+  const name = url.replace(/https?:\/\//, '');
+  return type === 'nip96'
+    ? { url, name, type, message: name == 'nostr.build' ? 'nostr.build does currently not support listing files' : undefined }
+    : { url, name, type };
+};
+
 export type StoreServersResult = { blossom: PublishResult; nip96: PublishResult };
 
 export const useUserServers = (): {
@@ -36,28 +43,22 @@ export const useUserServers = (): {
   storeUserServers: (newServers: Server[]) => Promise<StoreServersResult>;
 } => {
   const { user } = useNostr();
-  const pubkey = user?.npub && (nip19.decode(user?.npub).data as string);
+  const pubkey = user?.pubkey;
 
   const storeUserServers = async (newServers: Server[]): Promise<StoreServersResult> => {
     if (!pubkey) throw new Error('No active user');
 
     const relays = writeRelays(user?.writeRelayUrls);
 
-    const blossomTemplate: Omit<NostrEvent, 'id' | 'sig'> = {
-      kind: USER_BLOSSOM_SERVER_LIST_KIND,
+    const template = (kind: number, type: ServerType): Omit<NostrEvent, 'id' | 'sig'> => ({
+      kind,
       created_at: dayjs().unix(),
       content: '',
-      pubkey,
-      tags: newServers.filter(s => s.type == 'blossom').map(s => ['server', `${s.url}`]),
-    };
-
-    const nip96Template: Omit<NostrEvent, 'id' | 'sig'> = {
-      kind: USER_NIP96_SERVER_LIST_KIND,
-      created_at: dayjs().unix(),
-      content: '',
-      pubkey,
-      tags: newServers.filter(s => s.type == 'nip96').map(s => ['server', `${s.url}`]),
-    };
+      pubkey: pubkey!,
+      tags: newServers.filter(s => s.type == type).map(s => ['server', `${s.url}`]),
+    });
+    const blossomTemplate = template(USER_BLOSSOM_SERVER_LIST_KIND, 'blossom');
+    const nip96Template = template(USER_NIP96_SERVER_LIST_KIND, 'nip96');
 
     const [blossom, nip96] = await Promise.all([
       signAndPublish(blossomTemplate, relays),
@@ -77,30 +78,13 @@ export const useUserServers = (): {
 
   const blossomServers = useMemo((): Server[] | undefined => {
     if (!blossomServerListEvent || !blossomServerListEvent.isSuccess) return undefined;
-    return (getMatchingTags(blossomServerListEvent?.data, 'server').map(t => t[1]) || []).map(s => {
-      const url = s.toLocaleLowerCase().replace(/\/$/, '');
-
-      return {
-        url,
-        name: url.replace(/https?:\/\//, ''),
-        type: 'blossom' as ServerType,
-      };
-    });
+    return (getMatchingTags(blossomServerListEvent?.data, 'server').map(t => t[1]) || []).map(s => toServer(s, 'blossom'));
   }, [blossomServerListEvent]);
 
   const nip96Servers = useMemo((): Server[] | undefined => {
     if (!user || !blossomServerListEvent || !blossomServerListEvent.isSuccess) return undefined;
     return [
-      ...(getMatchingTags(nip96ServerListEvent?.data, 'server').map(t => t[1]) || []).map(s => {
-        const url = s.toLocaleLowerCase().replace(/\/$/, '');
-        const name = url.replace(/https?:\/\//, '');
-        return {
-          url,
-          name,
-          type: 'nip96' as ServerType,
-          message: name == 'nostr.build' ? 'nostr.build does currently not support listing files' : undefined,
-        };
-      }),
+      ...(getMatchingTags(nip96ServerListEvent?.data, 'server').map(t => t[1]) || []).map(s => toServer(s, 'nip96')),
     ];
     // This memo also reads `user` and `blossomServerListEvent`. Without them the
     // NIP-96 list stays undefined whenever the blossom query resolves second.

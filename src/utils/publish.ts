@@ -16,6 +16,18 @@ export type PublishTarget = { url: string; ok: boolean; message?: string };
 export type PublishVerdict = 'disabled' | 'delivered' | 'partial' | 'failed';
 export type PublishResult = { event: NostrEvent; verdict: PublishVerdict; targets: PublishTarget[] };
 
+export const publishNeedsRetry = (result: PublishResult) => result.verdict === 'partial' || result.verdict === 'failed';
+export const publishOk = (result: PublishResult) => result.verdict === 'delivered' || result.verdict === 'disabled';
+
+export function publishStatusLabel(result: PublishResult): string {
+  switch (result.verdict) {
+    case 'delivered': return 'Delivered';
+    case 'disabled': return 'Skipped (publishing disabled)';
+    case 'partial': return `Partial (${result.targets.filter(t => t.ok).length}/${result.targets.length} relays)`;
+    case 'failed': return 'Failed';
+  }
+}
+
 export class ReadOnlyAccountError extends Error {
   constructor() {
     super('No signer available for the active account');
