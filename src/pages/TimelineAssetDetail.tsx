@@ -1,7 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Code2, Copy, ExternalLink, Flag, Loader2, MoreVertical, Play, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  Code2,
+  Copy,
+  ExternalLink,
+  Flag,
+  Loader2,
+  MoreVertical,
+  Play,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu,
@@ -12,7 +24,6 @@ import {
 import { nip19, type NostrEvent } from 'nostr-tools';
 import { getCatalogClient } from '../catalog/catalogClient';
 import type { TimelineAssetDetail as TimelineAssetDetailType } from '../catalog/catalog';
-import { TimelineThumbnail, type KnownServersFor } from '../components/TimelineThumbnail';
 import { useNostr } from '../utils/nostr';
 import { useGlobalContext } from '../GlobalState';
 import { useServerInfo, type ServerInfo } from '../utils/useServerInfo';
@@ -22,13 +33,19 @@ import { probeNativeUrl } from '../catalog/availabilityFetch';
 import { eventKindLabel } from '../catalog/eventKinds';
 import { eventBody } from '../catalog/timelineMetadata';
 import { NostrText } from '../components/NostrText';
+import { HexDumpViewer } from '../components/HexDumpViewer';
 
 import { ReportDialog } from '../components/Browse/ReportDialog';
 import { BrowseActionPlanDialog } from '../components/Browse/BrowseActionPlanDialog';
 import { DescribeUnlinkedFileDialog } from '../components/Browse/DescribeUnlinkedFileDialog';
 import type { FileEventData } from '../components/FileEventEditor/FileEventEditor';
 import { mergeRelays } from '../nostr/core';
-import { AVAILABILITY_LABEL, TYPE_ICON } from '../components/Browse/browseConstants';
+import {
+  AVAILABILITY_CLASS,
+  AVAILABILITY_ICON,
+  AVAILABILITY_LABEL,
+  TYPE_ICON,
+} from '../components/Browse/browseConstants';
 
 type CopyState = 'confirmed' | 'confirmed-missing' | 'unreachable' | 'unchecked';
 
@@ -38,6 +55,20 @@ const COPY_STATE_LABEL: Record<CopyState, string> = {
   unreachable: 'Unreachable',
   unchecked: 'Unknown',
 };
+
+const COPY_STATE_BADGE: Record<CopyState, 'success' | 'destructive' | 'warning' | 'outline'> = {
+  confirmed: 'success',
+  'confirmed-missing': 'destructive',
+  unreachable: 'warning',
+  unchecked: 'outline',
+};
+
+const AVAILABILITY_BADGE = {
+  complete: 'success',
+  partial: 'warning',
+  unavailable: 'destructive',
+  unknown: 'outline',
+} as const;
 
 function sameHost(a: string, b: string): boolean {
   try {
@@ -95,7 +126,7 @@ export default function TimelineAssetDetail() {
   const { toast } = useToast();
   const [reportOpen, setReportOpen] = useState(false);
   const [describeOpen, setDescribeOpen] = useState(false);
-  const { knownServersFor, configuredServers, serverInfo } = useServerInfo();
+  const { configuredServers, serverInfo } = useServerInfo();
   const { dispatch } = useGlobalContext();
   const { assetId } = useParams();
   const location = useLocation();
@@ -171,8 +202,6 @@ export default function TimelineAssetDetail() {
         if (!active) return;
         setDetail(result);
         setState(result ? 'ready' : 'missing');
-        // Auto-check availability for small assets; the check ends with a forced
-        // reprojection so the header agrees with the per-blob states.
         if (result && result.blobs.length < 10) void checkAvailability(result.blobs.map(b => b.sha256));
       })
       .catch(() => {
@@ -204,8 +233,6 @@ export default function TimelineAssetDetail() {
     if (completedAction === 'delete') {
       navigate('/browse');
     } else {
-      // Copying adds server copies without removing the item - refetch so the
-      // header's copy count and availability agree with the new state.
       setLoadAttempt(attempt => attempt + 1);
     }
   };
@@ -220,13 +247,13 @@ export default function TimelineAssetDetail() {
     );
   if (state === 'loading')
     return (
-      <main
+      <div
         role="status"
-        className="mx-auto flex min-h-[55vh] items-center justify-center gap-2 px-6 text-sm text-muted-foreground"
+        className="mx-auto flex min-h-[50vh] items-center justify-center gap-2 text-xs text-muted-foreground"
       >
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
         Loading item…
-      </main>
+      </div>
     );
   if (state === 'missing')
     return (
@@ -268,9 +295,6 @@ export default function TimelineAssetDetail() {
     if (!projection.primaryUrl) return;
     dispatch({ type: 'SET_CURRENT_SONG', song: { url: projection.primaryUrl } });
   };
-  // The kind-specific text body (a note's content, a video's description tag).
-  // When the body is what the title was derived from - a note whose content
-  // became the card title - it renders once, as body, not twice.
   const body = detail.event ? eventBody(detail.event) : undefined;
   const subtitle =
     body && (!projection.displaySubtitle || projection.displaySubtitle === body)
@@ -278,6 +302,7 @@ export default function TimelineAssetDetail() {
       : projection.displaySubtitle;
   const titleHidden = body !== undefined && projection.displayTitle === body;
   const Icon = TYPE_ICON[projection.displayType];
+  const AvailabilityIcon = AVAILABILITY_ICON[projection.availabilityState];
   const dateLabel =
     projection.displayDateSource === 'event'
       ? 'Published'
@@ -308,285 +333,336 @@ export default function TimelineAssetDetail() {
   const shortAuthor = authorNpub ? `${authorNpub.slice(0, 12)}…${authorNpub.slice(-6)}` : undefined;
 
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 py-8">
-      <Button variant="outline" onClick={returnToTimeline} className="mb-6">
-        <ArrowLeft className="h-4 w-4" aria-hidden />
-        Back to Browse
-      </Button>
-      <header className="border-b-2 border-primary pb-5">
-        {projection.eventId && (
-          <p className="font-mono text-xs uppercase tracking-[0.22em] text-muted-foreground">Post</p>
-        )}
-        <div className="mt-3 flex flex-col gap-6 md:flex-row md:items-start">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-start gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center border border-primary bg-primary/10">
-                <Icon className="h-5 w-5" aria-hidden />
-              </div>
-              <div className="flex min-w-0 flex-1 items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-mono text-xs uppercase tracking-[0.18em] text-muted-foreground">
-                    {eventKindLabel(projection.eventKind)}
-                  </p>
-                  <h1
-                    className={`truncate text-3xl font-black tracking-tight ${
-                      projection.displayTitleIsFallback || titleHidden ? 'text-muted-foreground' : ''
-                    }`}
-                  >
-                    {titleHidden ? eventKindLabel(projection.eventKind) : projection.displayTitle}
-                  </h1>
-                  <p className="mt-1 font-mono text-xs text-muted-foreground">
-                    {dateLabel} {formatDate(projection.displayDate)} ·{' '}
-                    {AVAILABILITY_LABEL[projection.availabilityState]}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button variant="outline" size="sm" onClick={() => setDetailAction('mirror')}>
-                    Copy
-                  </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" aria-label="More actions">
-                        <MoreVertical className="h-5 w-5" aria-hidden />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onSelect={() => setReportOpen(true)}>
-                        <Flag className="mr-2 h-4 w-4" aria-hidden />
-                        Report
-                      </DropdownMenuItem>
-                      {detail.event && (
-                        <DropdownMenuItem onSelect={() => setRawEventOpen(true)}>
-                          <Code2 className="mr-2 h-4 w-4" aria-hidden />
-                          Raw event (JSON)
-                        </DropdownMenuItem>
-                      )}
-                      <DropdownMenuItem
-                        className="text-destructive focus:text-destructive"
-                        onSelect={() => setDetailAction('delete')}
-                      >
-                        <Trash2 className="mr-2 h-4 w-4" aria-hidden />
-                        Delete
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              </div>
+    <div className="mx-auto w-full max-w-6xl pb-6">
+      {/* Compact top header bar */}
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={returnToTimeline}
+            className="h-7 shrink-0 px-2 text-xs"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+            <span className="hidden sm:inline">Back to Browse</span>
+          </Button>
+          <span className="h-4 w-px bg-border" aria-hidden="true" />
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border bg-muted/60 text-muted-foreground">
+            <Icon className="h-3.5 w-3.5" aria-hidden />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1
+                className={`truncate text-lg font-semibold tracking-tight ${
+                  projection.displayTitleIsFallback || titleHidden ? 'text-muted-foreground' : 'text-foreground'
+                }`}
+              >
+                {titleHidden ? eventKindLabel(projection.eventKind) : projection.displayTitle}
+              </h1>
+              <Badge variant={projection.eventId ? 'default' : 'outline'} className="hidden shrink-0 sm:inline-flex">
+                {eventKindLabel(projection.eventKind)}
+              </Badge>
             </div>
-            {projection.eventId ? (
-              <>
-                {(subtitle || body) && (
-                  <>
-                    <div className={`mt-5 max-w-2xl text-base leading-7 ${descExpanded ? '' : 'line-clamp-3'}`}>
-                      {subtitle && <p>{subtitle}</p>}
-                      {body && <NostrText text={body} />}
-                    </div>
-                    {(subtitle?.length ?? 0) + (body?.length ?? 0) > 200 && (
-                      <button
-                        onClick={() => setDescExpanded(v => !v)}
-                        className="mt-1 text-xs text-primary underline-offset-4 hover:underline"
-                      >
-                        {descExpanded ? 'Show less' : 'Show more'}
-                      </button>
-                    )}
-                  </>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button variant="outline" size="sm" onClick={() => setDetailAction('mirror')}>
+            Copy
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="icon" className="h-7 w-7" aria-label="More actions">
+                <MoreVertical className="h-3.5 w-3.5" aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setReportOpen(true)} className="text-xs">
+                <Flag className="mr-2 h-3.5 w-3.5" aria-hidden />
+                Report
+              </DropdownMenuItem>
+              {detail.event && (
+                <DropdownMenuItem onSelect={() => setRawEventOpen(true)} className="text-xs">
+                  <Code2 className="mr-2 h-3.5 w-3.5" aria-hidden />
+                  Raw event (JSON)
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                className="text-xs text-destructive focus:text-destructive"
+                onSelect={() => setDetailAction('delete')}
+              >
+                <Trash2 className="mr-2 h-3.5 w-3.5" aria-hidden />
+                Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </header>
+
+      {/* Two-column workspace layout */}
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+        {/* Main left column: Media Preview + Post Content + Files */}
+        <div className="min-w-0 space-y-4">
+          <div className="overflow-hidden rounded-lg border bg-card">
+            <MediaPreview projection={projection} onPlayAudio={playAudio} />
+          </div>
+
+          {projection.eventId ? (
+            (subtitle || body) && (
+              <section className="rounded-lg border bg-card p-4">
+                <div className={`max-w-prose text-sm leading-relaxed text-foreground ${descExpanded ? '' : 'line-clamp-4'}`}>
+                  {subtitle && <p className="mb-1.5 font-medium">{subtitle}</p>}
+                  {body && <NostrText text={body} />}
+                </div>
+                {(subtitle?.length ?? 0) + (body?.length ?? 0) > 200 && (
+                  <button
+                    onClick={() => setDescExpanded(v => !v)}
+                    className="mt-2 text-xs font-medium text-primary underline-offset-4 hover:underline"
+                  >
+                    {descExpanded ? 'Show less' : 'Show more'}
+                  </button>
                 )}
-                <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-xs text-muted-foreground">
-                  {shortAuthor && authorNpub && (
+              </section>
+            )
+          ) : (
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-foreground">Unlinked file</p>
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  Stored in your local catalog without a linked post. You can publish metadata for it anytime.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                onClick={() => setDescribeOpen(true)}
+                disabled={!describeData.x || !describeData.url.length}
+              >
+                Describe and publish
+              </Button>
+            </section>
+          )}
+
+          {/* Attached files list */}
+          <section aria-labelledby="attached-blobs-heading" className="rounded-lg border bg-card">
+            <div className="flex items-center justify-between border-b px-4 py-2.5">
+              <h2 id="attached-blobs-heading" className="text-[15px] font-semibold">
+                File details
+              </h2>
+              <span className="font-mono text-xs tabular-nums text-muted-foreground">{blobs.length} total</span>
+            </div>
+            <ul className="divide-y">
+              {blobs.map(blob => {
+                const copyRows = serverCopyRows(blob.sha256, blob.urls, configuredServers, serverResults[blob.sha256]);
+                const eventUrls = eventUrlsFor(blob.urls, configuredServers);
+                const type =
+                  projection.displayType === 'video' && blob.eventMimeType
+                    ? blob.eventMimeType
+                    : (blob.mimeType ?? 'Unknown type');
+                return (
+                  <li key={`${blob.sha256}:${blob.role}:${blob.ordinal}`} className="p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-semibold capitalize text-foreground">{blob.role}</span>
+                          <span className="text-muted-foreground">·</span>
+                          <span className="font-mono text-muted-foreground">{type}</span>
+                          <span className="text-muted-foreground">·</span>
+                          <span className="font-mono tabular-nums text-muted-foreground">
+                            {blob.size !== undefined ? formatFileSize(blob.size) : 'Unknown size'}
+                          </span>
+                          {blob.dimensions && (
+                            <>
+                              <span className="text-muted-foreground">·</span>
+                              <span className="font-mono tabular-nums text-muted-foreground">{blob.dimensions}</span>
+                            </>
+                          )}
+                        </div>
+                        <div className="mt-1.5 flex min-w-0 items-center gap-1">
+                          <code
+                            className="truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
+                            title={blob.sha256}
+                          >
+                            {blob.sha256}
+                          </code>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
+                            aria-label="Copy hash"
+                            onClick={() => copyToClipboard(blob.sha256)}
+                          >
+                            <Copy className="h-3 w-3" aria-hidden />
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {checkingAvailability && serverResults[blob.sha256]?.length ? (
+                          <>
+                            <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-success" aria-hidden />
+                            <span className="sr-only">Checking availability</span>
+                          </>
+                        ) : null}
+                        <Badge variant={AVAILABILITY_BADGE[blob.availabilityState]}>
+                          {AVAILABILITY_LABEL[blob.availabilityState]}
+                        </Badge>
+                      </div>
+                    </div>
+
+                    {configuredServers.length > 0 && (
+                      <div className="mt-3 rounded-md border bg-muted/25">
+                        <div className="border-b px-3 py-1.5 text-[11px] font-medium text-muted-foreground">
+                          Server copies
+                        </div>
+                        <ul className="divide-y">
+                          {copyRows.map(row => (
+                            <li key={row.name} className="flex items-center justify-between gap-2 px-3 py-2 text-[13px]">
+                              {row.url ? (
+                                <a
+                                  href={row.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex min-w-0 items-center gap-1 truncate font-medium text-primary underline-offset-4 hover:underline"
+                                >
+                                  <span className="truncate">{row.name}</span>
+                                  <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
+                                </a>
+                              ) : (
+                                <span className="truncate text-foreground">{row.name}</span>
+                              )}
+                              <Badge variant={COPY_STATE_BADGE[row.state]} className="shrink-0">
+                                {COPY_STATE_LABEL[row.state]}
+                              </Badge>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {eventUrls.length > 0 && (
+                      <div className="mt-3 rounded-md border bg-muted/25">
+                        <div className="border-b px-3 py-1.5 text-[11px] font-medium text-muted-foreground">
+                          From post metadata
+                        </div>
+                        <ul className="divide-y">
+                          {eventUrls.map(url => (
+                            <li key={url} className="px-3 py-1.5">
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex max-w-full items-center gap-1 break-all font-mono text-[11px] text-primary underline-offset-4 hover:underline"
+                              >
+                                <span>{url}</span>
+                                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
+                                <span className="sr-only">(opens in a new tab)</span>
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </div>
+
+        {/* Right sidebar: Metadata & Status */}
+        <aside className="space-y-3 lg:sticky lg:top-16">
+          <div className="rounded-lg border bg-card p-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b">
+              <span className="text-sm font-semibold text-foreground">Summary</span>
+              <Badge variant={AVAILABILITY_BADGE[projection.availabilityState]}>
+                <AvailabilityIcon className={`h-3 w-3 ${AVAILABILITY_CLASS[projection.availabilityState]}`} aria-hidden />
+                {AVAILABILITY_LABEL[projection.availabilityState]}
+              </Badge>
+            </div>
+
+            <dl className="mt-3 space-y-2.5 text-[13px]">
+              <DetailRow label="Type" value={eventKindLabel(projection.eventKind)} />
+              <DetailRow label={dateLabel} value={formatDate(projection.displayDate)} mono />
+              <DetailRow label="Attached files" value={`${projection.blobCount}`} mono />
+              <DetailRow label="Total size" value={formatFileSize(projection.totalBlobSize)} mono />
+              <DetailRow label="Available copies" value={`${projection.replicaCount}`} mono />
+              {projection.displayDimensions && (
+                <DetailRow label="Dimensions" value={projection.displayDimensions} mono />
+              )}
+            </dl>
+
+            {projection.unknownBlobSizeCount > 0 && (
+              <p className="mt-3 border-t pt-2.5 text-[11px] text-muted-foreground">
+                Size is unknown for {projection.unknownBlobSizeCount} attached{' '}
+                {projection.unknownBlobSizeCount === 1 ? 'file' : 'files'}.
+              </p>
+            )}
+
+            {(shortAuthor || eventIdentifier) && (
+              <div className="mt-3 space-y-2 border-t pt-3 text-[13px]">
+                {shortAuthor && authorNpub && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Author</span>
                     <button
                       type="button"
                       title={`Copy ${authorNpub}`}
                       onClick={() => copyToClipboard(authorNpub)}
-                      className="select-all underline-offset-4 hover:text-foreground hover:underline"
+                      className="inline-flex items-center gap-1 font-mono text-[11px] text-foreground underline-offset-4 hover:text-primary hover:underline"
                     >
-                      AUTHOR · {shortAuthor}
+                      {shortAuthor}
+                      <Copy className="h-3 w-3 text-muted-foreground" aria-hidden />
                     </button>
-                  )}
-                  {eventIdentifier && (
+                  </div>
+                )}
+                {eventIdentifier && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Nostr post</span>
                     <a
-                      href={`https://nostr.at/${eventIdentifier}`}
+                      href={`https://njump.me/${eventIdentifier}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 uppercase text-primary underline-offset-4 hover:underline"
+                      className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
                     >
                       Open elsewhere <ExternalLink className="h-3 w-3" aria-hidden />
                       <span className="sr-only">(opens in a new tab)</span>
                     </a>
-                  )}
-                </div>
-              </>
-            ) : (
-              <div className="mt-5 max-w-2xl border bg-muted/30 p-4 shadow-[3px_3px_0_hsl(var(--border))]">
-                <p className="font-mono text-xs uppercase tracking-[0.18em] text-muted-foreground">Unlinked file</p>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  This file is in your local catalog but is not linked to a post. Its storage and availability details
-                  remain available below.
-                </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {blobs.length >= 10 && !availableChecked && (
+              <div className="mt-3 border-t pt-3">
                 <Button
                   size="sm"
-                  className="mt-4"
-                  onClick={() => setDescribeOpen(true)}
-                  disabled={!describeData.x || !describeData.url.length}
+                  variant="outline"
+                  disabled={checkingAvailability}
+                  onClick={() => void checkAvailability(blobs.map(b => b.sha256))}
+                  className="w-full"
                 >
-                  Describe and publish
+                  {checkingAvailability ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+                  )}
+                  Check availability ({blobs.length} files)
                 </Button>
               </div>
             )}
-            {blobs.length >= 10 && !availableChecked && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={checkingAvailability}
-                onClick={() => void checkAvailability(blobs.map(b => b.sha256))}
-                className="mt-5"
-              >
-                {checkingAvailability ? <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden /> : null}
-                Check availability ({blobs.length} files)
-              </Button>
+            {availableChecked && (
+              <p className="mt-3 border-t pt-2.5 text-[11px] text-muted-foreground">Availability checked</p>
             )}
-            {availableChecked && <p className="mt-3 text-xs text-muted-foreground">Availability checked</p>}
           </div>
-          <div className="shrink-0 md:w-96">
-            <MediaPreview projection={projection} knownServersFor={knownServersFor} onPlayAudio={playAudio} />
-          </div>
-        </div>
-      </header>
+        </aside>
+      </div>
 
-      <section className="mt-8" aria-labelledby="attached-blobs-heading">
-        <div className="flex items-end justify-between gap-4 border-b pb-3">
-          <div>
-            <p className="font-mono text-xs uppercase tracking-[0.22em] text-muted-foreground">
-              Supporting technical detail
-            </p>
-            <h2 id="attached-blobs-heading" className="mt-1 text-2xl font-bold">
-              File details
-            </h2>
-          </div>
-          <p className="font-mono text-xs text-muted-foreground">{blobs.length} total</p>
-        </div>
-        <dl className="mt-4 grid gap-3 sm:grid-cols-3">
-          <DetailStat label="Attached files" value={`${projection.blobCount}`} />
-          <DetailStat label="Total size" value={formatFileSize(projection.totalBlobSize)} />
-          <DetailStat label="Available copies" value={`${projection.replicaCount}`} />
-        </dl>
-        {projection.unknownBlobSizeCount > 0 && (
-          <p className="mt-3 text-xs text-muted-foreground">
-            Size is unknown for {projection.unknownBlobSizeCount} attached{' '}
-            {projection.unknownBlobSizeCount === 1 ? 'file' : 'files'}.
-          </p>
-        )}
-        <ul className="mt-4 space-y-3">
-          {blobs.map(blob => {
-            const copyRows = serverCopyRows(blob.sha256, blob.urls, configuredServers, serverResults[blob.sha256]);
-            const eventUrls = eventUrlsFor(blob.urls, configuredServers);
-            const type =
-              projection.displayType === 'video' && blob.eventMimeType
-                ? blob.eventMimeType
-                : (blob.mimeType ?? 'Unknown type');
-            return (
-              <li
-                key={`${blob.sha256}:${blob.role}:${blob.ordinal}`}
-                className="border bg-card p-4 shadow-[3px_3px_0_hsl(var(--border))]"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium">
-                      <span className="capitalize">{blob.role}</span> · {type} ·{' '}
-                      {blob.size !== undefined ? formatFileSize(blob.size) : 'Unknown size'}
-                    </p>
-                    <div className="mt-1 flex min-w-0 items-center gap-1">
-                      <p className="truncate font-mono text-xs text-muted-foreground" title={blob.sha256}>
-                        {blob.sha256}
-                      </p>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6 shrink-0"
-                        aria-label="Copy hash"
-                        onClick={() => copyToClipboard(blob.sha256)}
-                      >
-                        <Copy className="h-3 w-3" aria-hidden />
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {checkingAvailability && serverResults[blob.sha256]?.length ? (
-                      <>
-                        <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-success" aria-hidden />
-                        <span className="sr-only">Checking availability</span>
-                      </>
-                    ) : null}
-                    <span className="font-mono text-xs uppercase text-muted-foreground">
-                      {AVAILABILITY_LABEL[blob.availabilityState]}
-                    </span>
-                  </div>
-                </div>
-                <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-4">
-                  <DetailStat label="Copies" value={`${blob.replicaCount}`} />
-                  {blob.dimensions && <DetailStat label="Dimensions" value={blob.dimensions} />}
-                </dl>
-                {configuredServers.length > 0 && (
-                  <div className="mt-4 border-t pt-3">
-                    <p className="font-mono text-xs uppercase tracking-[0.18em] text-muted-foreground">Server copies</p>
-                    <ul className="mt-2 space-y-1">
-                      {copyRows.map(row => (
-                        <li key={row.name} className="flex items-center justify-between gap-2 text-sm">
-                          {row.url ? (
-                            <a
-                              href={row.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-primary underline-offset-4 hover:underline"
-                            >
-                              {row.name}
-                            </a>
-                          ) : (
-                            <span>{row.name}</span>
-                          )}
-                          <span className="font-mono text-xs uppercase text-muted-foreground">
-                            {COPY_STATE_LABEL[row.state]}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {eventUrls.length > 0 && (
-                  <div className="mt-4 border-t pt-3">
-                    <p className="font-mono text-xs uppercase tracking-[0.18em] text-muted-foreground">
-                      From post metadata
-                    </p>
-                    <ul className="mt-2 space-y-1">
-                      {eventUrls.map(url => (
-                        <li key={url}>
-                          <a
-                            href={url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex max-w-full items-center gap-1 break-all text-sm text-primary underline-offset-4 hover:underline"
-                          >
-                            <span>{url}</span>
-                            <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
-                            <span className="sr-only">(opens in a new tab)</span>
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
       {detail.event && (
         <Dialog open={rawEventOpen} onOpenChange={setRawEventOpen}>
           <DialogContent className="flex max-h-[85vh] max-w-4xl flex-col gap-0 overflow-hidden p-0">
-            <DialogHeader className="border-b px-6 py-5">
-              <DialogTitle>Raw event (JSON)</DialogTitle>
-              <DialogDescription>This post's data as stored in your local catalog.</DialogDescription>
+            <DialogHeader className="border-b px-5 py-4">
+              <DialogTitle className="text-base">Raw event (JSON)</DialogTitle>
+              <DialogDescription className="text-xs">This post's data as stored in your local catalog.</DialogDescription>
             </DialogHeader>
-            <pre className="min-h-0 overflow-auto bg-muted/30 px-6 py-5 font-mono text-xs leading-5 text-foreground">
+            <pre className="min-h-0 overflow-auto bg-muted/30 px-5 py-4 font-mono text-xs leading-5 text-foreground">
               {rawEventOpen ? JSON.stringify(detail.event, null, 2) : null}
             </pre>
           </DialogContent>
@@ -619,15 +695,17 @@ export default function TimelineAssetDetail() {
           onDeleted={handleActionCompleted}
         />
       )}
-    </main>
+    </div>
   );
 }
 
-function DetailStat({ label, value }: { label: string; value: string }) {
+function DetailRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div>
-      <dt className="font-mono text-xs uppercase tracking-[0.16em] text-muted-foreground">{label}</dt>
-      <dd className="mt-1 font-medium">{value}</dd>
+    <div className="flex items-center justify-between gap-2">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className={`truncate font-medium text-foreground ${mono ? 'font-mono text-[11px] tabular-nums' : ''}`}>
+        {value}
+      </dd>
     </div>
   );
 }
@@ -637,57 +715,47 @@ function DetailStat({ label, value }: { label: string; value: string }) {
     in place instead of forcing a raw link open in a new tab (issue #24). */
 function MediaPreview({
   projection,
-  knownServersFor,
   onPlayAudio,
 }: {
   projection: TimelineAssetDetailType['projection'];
-  knownServersFor: KnownServersFor;
   onPlayAudio: () => void;
 }) {
   const [failed, setFailed] = useState(false);
   const url = projection.primaryUrl;
   if (!url) {
     return (
-      <div className="flex aspect-video items-center justify-center border bg-muted/30 text-sm text-muted-foreground">
+      <div className="flex aspect-video items-center justify-center bg-muted/30 text-xs text-muted-foreground">
         Media unavailable
       </div>
     );
   }
   if (projection.displayType === 'image' && !failed) {
     return (
-      <img
-        src={url}
-        alt={projection.displayTitle}
-        onError={() => setFailed(true)}
-        className="max-h-[70vh] w-full border object-contain"
-      />
+      <div className="flex items-center justify-center bg-muted/20 p-2">
+        <img
+          src={url}
+          alt={projection.displayTitle}
+          onError={() => setFailed(true)}
+          className="max-h-[65vh] w-auto max-w-full rounded object-contain"
+        />
+      </div>
     );
   }
   if (projection.displayType === 'video' && !failed) {
-    return <video src={url} controls onError={() => setFailed(true)} className="max-h-[70vh] w-full border bg-black" />;
+    return <video src={url} controls onError={() => setFailed(true)} className="max-h-[65vh] w-full bg-black" />;
   }
   if (projection.displayType === 'audio') {
     return (
-      <Button onClick={onPlayAudio} size="lg" className="w-full">
-        <Play className="mr-2 h-5 w-5" aria-hidden />
-        Play
-      </Button>
+      <div className="flex items-center justify-between gap-3 p-4">
+        <span className="text-xs text-muted-foreground">Audio track ready to play</span>
+        <Button onClick={onPlayAudio} size="sm">
+          <Play className="h-3.5 w-3.5" aria-hidden />
+          Play
+        </Button>
+      </div>
     );
   }
-  return (
-    <div className="flex flex-col gap-3">
-      <TimelineThumbnail item={projection} knownServersFor={knownServersFor} />
-      <a
-        href={url}
-        target="_blank"
-        rel="noreferrer"
-        className="inline-flex items-center justify-center gap-1 border px-3 py-2 text-sm text-primary underline-offset-4 hover:underline"
-      >
-        Open externally <ExternalLink className="h-3 w-3" aria-hidden />
-        <span className="sr-only">(opens in a new tab)</span>
-      </a>
-    </div>
-  );
+  return <HexDumpViewer url={url} totalSize={projection.totalBlobSize || undefined} />;
 }
 
 function DetailMessage({
@@ -702,17 +770,20 @@ function DetailMessage({
   onRetry?: () => void;
 }) {
   return (
-    <main className="mx-auto flex min-h-[55vh] max-w-2xl flex-col justify-center px-6">
-      <p className="font-mono text-xs uppercase tracking-[0.22em] text-muted-foreground">Item details</p>
-      <h1 className="mt-3 text-4xl font-black tracking-tight">{title}</h1>
-      <p className="mt-3 text-muted-foreground">{detail}</p>
-      <div className="mt-6 flex flex-wrap gap-2">
-        <Button variant="outline" onClick={onBack}>
-          <ArrowLeft className="h-4 w-4" aria-hidden />
+    <div className="mx-auto my-12 max-w-md rounded-lg border bg-card p-6 text-center">
+      <h1 className="text-base font-semibold tracking-tight">{title}</h1>
+      <p className="mt-1.5 text-xs text-muted-foreground">{detail}</p>
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        <Button variant="outline" size="sm" onClick={onBack}>
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
           Back to Browse
         </Button>
-        {onRetry && <Button onClick={onRetry}>Try again</Button>}
+        {onRetry && (
+          <Button size="sm" onClick={onRetry}>
+            Try again
+          </Button>
+        )}
       </div>
-    </main>
+    </div>
   );
 }

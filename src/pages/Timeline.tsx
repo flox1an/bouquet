@@ -32,6 +32,13 @@ type TimelineReturnState = { timelineLocationKey?: string };
 
 const assetPath = (id: string) => `/browse/${encodeURIComponent(id)}`;
 
+/** Remember which pubkey/relay-set has already synced in this session so
+    navigating Browse -> Detail -> Browse does not restart full relay syncs or
+    background blob sweeps on every remount. Explicit Refresh bumps the
+    generation counter and still re-syncs. */
+let lastSyncedRelayKey: string | undefined;
+let lastSweptPubkey: string | undefined;
+
 export default function Timeline() {
   const { user, signEventTemplate, relaysReady } = useNostr();
   const { dispatch } = useGlobalContext();
@@ -89,13 +96,12 @@ export default function Timeline() {
   // this the timeline only ever holds bare files: "only media with an event" matches
   // nothing, and no title, description or event link ever appears. The relay loaders
   // run on this thread; the worker client bridges them back out.
-  const syncedRelayKey = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!user?.pubkey || !relaysReady) return;
     const relayUrls = user.relayUrls ?? [];
     const key = `${user.pubkey}:${relayUrls.join(',')}:${eventSyncGeneration}`;
-    if (syncedRelayKey.current === key) return;
-    syncedRelayKey.current = key;
+    if (lastSyncedRelayKey === key) return;
+    lastSyncedRelayKey = key;
     const catalog = getCatalogClient();
     const pubkey = user.pubkey;
     void (async () => {
@@ -114,11 +120,10 @@ export default function Timeline() {
   // Files no server ever typed only become recognisable once their first bytes are
   // read - and a playlist among them is what folds hundreds of segments into one
   // item. The sweep is resumable and skips what it has already read, so it is started
-  // once per visit and left to converge in the background.
-  const sweptPubkey = useRef<string | undefined>(undefined);
+  // once per session and left to converge in the background.
   useEffect(() => {
-    if (!user?.pubkey || projectionState !== 'complete' || sweptPubkey.current === user.pubkey) return;
-    sweptPubkey.current = user.pubkey;
+    if (!user?.pubkey || projectionState !== 'complete' || lastSweptPubkey === user.pubkey) return;
+    lastSweptPubkey = user.pubkey;
     void identifyUnexplainedBlobs(user.pubkey);
   }, [projectionState, user?.pubkey]);
 
@@ -183,22 +188,24 @@ export default function Timeline() {
 
   if (!user?.pubkey) {
     return (
-      <main className="mx-auto flex min-h-[55vh] max-w-2xl flex-col justify-center px-6">
+      <div className="mx-auto flex min-h-[50vh] max-w-md flex-col justify-center">
         <EmptyState
           title="Log in to open your media catalog"
           detail="Bouquet keeps your media list separate for each Nostr identity."
         />
-      </main>
+      </div>
     );
   }
   if (status && status.knownHashes === 0) {
     return (
-      <main className="mx-auto flex min-h-[55vh] max-w-2xl flex-col justify-center px-6">
+      <div className="mx-auto flex min-h-[50vh] max-w-md flex-col justify-center">
         <EmptyState
           title="Your catalog is waiting for its first source"
           detail="Add a media server or publish a post, and your media appears here."
         >
-          <Button onClick={() => setIsServerListDialogOpen(true)}>Add a media server</Button>
+          <Button size="sm" onClick={() => setIsServerListDialogOpen(true)}>
+            Add a media server
+          </Button>
         </EmptyState>
         <ServerListPopup
           isOpen={isServerListDialogOpen}
@@ -206,12 +213,12 @@ export default function Timeline() {
           onSave={storeUserServers}
           initialServers={configuredServers}
         />
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-7xl flex-col px-4 pb-8 pt-4">
+    <div className="flex w-full flex-col pb-6">
       <BrowseToolbar
         search={search}
         onSearchChange={setSearch}
@@ -241,7 +248,7 @@ export default function Timeline() {
 
       {items.length > 0 && projectionState === 'failed' && (
         <div
-          className="mb-4 flex flex-wrap items-center justify-between gap-3 border border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
           role="status"
         >
           {/* Without this the list silently goes stale: the old items stay on screen
@@ -255,7 +262,7 @@ export default function Timeline() {
 
       {lookupError && (
         <p
-          className="mb-4 border border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
           role="status"
         >
           {lookupError}
@@ -291,7 +298,7 @@ export default function Timeline() {
         </div>
       )}
 
-      <div className="mt-4 flex flex-1 gap-6">
+      <div className="mt-2 flex flex-1 gap-5">
         <section className="min-w-0 flex-1" aria-label="Your media">
           {displayMode === 'media' ? (
             <BrowseMediaGrid
@@ -324,7 +331,7 @@ export default function Timeline() {
         </section>
 
         {displayMode === 'media' && (
-          <aside className="hidden w-36 shrink-0 lg:block">
+          <aside className="hidden w-32 shrink-0 lg:block">
             <div className="sticky top-16">
               <TimelineNavigation months={monthGroups} activeMonth={activeMonth} onSelect={scrollToMonth} />
             </div>
@@ -366,28 +373,28 @@ export default function Timeline() {
           <Button onClick={clearAllFilters}>Clear all filters</Button>
         </EmptyState>
       )}
-    </main>
+    </div>
   );
 }
 
 function EmptyState({ title, detail, children }: { title: string; detail: string; children?: React.ReactNode }) {
   return (
-    <section className="max-w-lg">
-      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-      <p className="mt-2 text-sm text-muted-foreground">{detail}</p>
-      {children && <div className="mt-4">{children}</div>}
+    <section className="mx-auto my-8 max-w-md rounded-lg border bg-card p-6 text-center">
+      <h1 className="text-base font-semibold tracking-tight">{title}</h1>
+      <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{detail}</p>
+      {children && <div className="mt-4 flex justify-center">{children}</div>}
     </section>
   );
 }
 
 function ProjectionNotice({ knownHashes }: { knownHashes: number }) {
   return (
-    <section className="mx-auto max-w-xl border bg-card p-6" role="status" aria-live="polite">
-      <h2 className="flex items-center gap-2 text-xl font-semibold">
-        <Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+    <section className="mx-auto my-8 max-w-md rounded-lg border bg-card p-5" role="status" aria-live="polite">
+      <h2 className="flex items-center gap-2 text-sm font-semibold">
+        <Loader2 className="h-4 w-4 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
         Building your media list…
       </h2>
-      <p className="mt-2 text-sm text-muted-foreground">
+      <p className="mt-1.5 text-xs text-muted-foreground">
         Checking your posts and servers for {knownHashes === 1 ? '1 file' : `${knownHashes.toLocaleString()} files`}.
         This can take a moment.
       </p>

@@ -67,24 +67,111 @@ export default function RelaySettings() {
     } finally { setSaving(false); }
   };
 
-  return <Card>
-    <CardHeader><CardTitle>Relays</CardTitle><CardDescription>Choose where others send you events and where your events are published. Your relay list is public.</CardDescription></CardHeader>
-    <CardContent className="space-y-4">
-      {!user ? <p className="text-sm text-muted-foreground">Sign in to manage your relays.</p> : <>
-        {readOnly && <p className="text-sm text-muted-foreground">A signing account is required to change your relay list.</p>}
-        {list.isLoading && !dirty && <p role="status" className="text-sm text-muted-foreground">Loading relay list…</p>}
-        {!list.isLoading && !entries.length && <p className="text-sm text-muted-foreground">No relays in your list.</p>}
-        <ul className="space-y-3" aria-label="Relay list">{entries.map((entry, index) => <li key={`${entry.url}-${index}`} className="rounded-md border p-3 space-y-2">
-          <div className="break-all text-sm font-medium">{entry.url}</div>
-          <div className="flex flex-wrap items-center gap-4 text-sm">
-            {(['read', 'write'] as const).map(direction => <label key={direction} className="flex items-center gap-2"><input type="checkbox" checked={entry[direction]} disabled={locked} onChange={event => { setEntries(entries.map((item, i) => i === index ? { ...item, [direction]: event.target.checked } : item)); setDirty(true); setMessage(''); }} />{direction === 'read' ? 'Read' : 'Write'}</label>)}
-            <Button type="button" variant="ghost" size="sm" disabled={locked} aria-label={`Remove ${entry.url}`} onClick={() => { setEntries(entries.filter((_, i) => i !== index)); setDirty(true); setMessage(''); }}>Remove</Button>
-          </div>
-        </li>)}</ul>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end"><div className="flex-1 space-y-2"><Label htmlFor="relay-url">Relay URL</Label><Input id="relay-url" placeholder="wss://relay.example" value={url} disabled={locked} onChange={event => setUrl(event.target.value)} /></div><Button type="button" variant="outline" onClick={add} disabled={locked || !url.trim()}>Add relay</Button></div>
-        <Button type="button" onClick={() => void save()} disabled={locked || !dirty}>{saving ? 'Saving…' : 'Save relay list'}</Button>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{message && <p role="status" className="text-sm">{message}</p>}
-      </>}
-    </CardContent>
-  </Card>;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Relays</CardTitle>
+        <CardDescription>
+          Choose where others send you events and where your events are published. Your relay list is public.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {!user ? (
+          <p className="text-xs text-muted-foreground">Sign in to manage your relays.</p>
+        ) : (
+          <>
+            {readOnly && (
+              <p className="text-xs text-muted-foreground">A signing account is required to change your relay list.</p>
+            )}
+            {list.isLoading && !dirty && (
+              <p role="status" className="text-xs text-muted-foreground">
+                Loading relay list…
+              </p>
+            )}
+            {!list.isLoading && !entries.length && (
+              <p className="text-xs text-muted-foreground">No relays in your list.</p>
+            )}
+            {entries.length > 0 && (
+              <ul className="divide-y rounded-md border" aria-label="Relay list">
+                {entries.map((entry, index) => (
+                  <li key={`${entry.url}-${index}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm">
+                    <span className="min-w-0 flex-1 break-all font-mono text-xs font-medium text-foreground">
+                      {entry.url}
+                    </span>
+                    <div className="flex items-center gap-3">
+                      {(['read', 'write'] as const).map(direction => (
+                        <label key={direction} className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={entry[direction]}
+                            disabled={locked}
+                            onChange={event => {
+                              setEntries(
+                                entries.map((item, i) => (i === index ? { ...item, [direction]: event.target.checked } : item))
+                              );
+                              setDirty(true);
+                              setMessage('');
+                            }}
+                          />
+                          {direction === 'read' ? 'Read' : 'Write'}
+                        </label>
+                      ))}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 px-2 text-xs text-muted-foreground hover:text-destructive"
+                        disabled={locked}
+                        aria-label={`Remove ${entry.url}`}
+                        onClick={() => {
+                          setEntries(entries.filter((_, i) => i !== index));
+                          setDirty(true);
+                          setMessage('');
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <div className="flex-1 space-y-1.5">
+                <Label htmlFor="relay-url" className="text-sm">
+                  Relay URL
+                </Label>
+                <Input
+                  id="relay-url"
+                  placeholder="wss://relay.example"
+                  value={url}
+                  disabled={locked}
+                  onChange={event => setUrl(event.target.value)}
+                  className="font-mono text-sm"
+                />
+              </div>
+              <Button type="button" variant="outline" size="sm" className="h-8" onClick={add} disabled={locked || !url.trim()}>
+                Add relay
+              </Button>
+            </div>
+            <div className="flex items-center gap-3 pt-1">
+              <Button type="button" size="sm" onClick={() => void save()} disabled={locked || !dirty}>
+                {saving ? 'Saving…' : 'Save relay list'}
+              </Button>
+              {message && (
+                <p role="status" className="text-xs text-success">
+                  {message}
+                </p>
+              )}
+            </div>
+            {error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
 }

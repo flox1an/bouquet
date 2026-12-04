@@ -4,7 +4,7 @@ import type { NostrEvent } from 'nostr-tools';
 import { KIND_AUDIO, KIND_FILE_META, KIND_VIDEO_HORIZONTAL, KIND_VIDEO_VERTICAL } from '../utils/useFileMetaEvents';
 import { getProxyUrl } from '../utils/imageProxy';
 import { nip19 } from 'nostr-tools';
-import { Link, Loader2, RotateCw } from 'lucide-react';
+import { ExternalLink, Loader2, RotateCw } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -59,53 +59,47 @@ const FileEvent = ({ event }: { event: NostrEvent }) => {
 
   return (
     data && (
-      <div className="flex flex-row gap-4 items-center">
-        <div className="w-16 min-w-16">
+      <div className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
+        {data.thumbnail && (
           <img
-            width={128}
-            height={128}
+            width={48}
+            height={48}
             src={getProxyUrl(data.thumbnail)}
-            className="w-full"
+            className="h-12 w-12 shrink-0 rounded border object-cover"
             alt=""
           />
-        </div>
-        <div className="flex flex-col gap-2 flex-grow">
-          {data.title && <div className="font-medium">{data.title}</div>}
-          {data.content && <div>{data.content}</div>}
+        )}
+        <div className="min-w-0 flex-1 space-y-1 text-xs">
+          {data.title && <div className="font-medium text-foreground">{data.title}</div>}
+          {data.content && <div className="text-muted-foreground">{data.content}</div>}
           {data.artist && (
-            <div>
+            <div className="text-muted-foreground">
               {data.artist} {data.album ? `(${data.album})` : ''}
             </div>
           )}
           <details className="text-xs text-muted-foreground">
-            <summary className="cursor-pointer">Raw event (JSON)</summary>
-            <div className="mt-2 bg-muted p-4 rounded-xl overflow-x-auto whitespace-pre-wrap break-all font-mono max-h-60 overflow-y-auto">
+            <summary className="cursor-pointer hover:text-foreground">Raw event (JSON)</summary>
+            <pre className="mt-2 max-h-56 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-[11px] leading-4 text-foreground">
               {JSON.stringify(event, null, 2)}
-            </div>
+            </pre>
           </details>
         </div>
-        <div className="w-24">
-          <a
-            className="text-primary hover:underline flex flex-row gap-2 items-center"
-            target="_blank"
-            rel="noreferrer"
-            href={`https://nostr.at/${data.nevent}`}
-          >
-            <Link className="w-5 h-5" aria-hidden="true" />
-            <Badge>{data.type}</Badge>
-            <span className="sr-only">(opens in a new tab)</span>
-          </a>
-        </div>
+        <a
+          className="inline-flex shrink-0 items-center gap-1.5 text-xs text-primary hover:underline"
+          target="_blank"
+          rel="noreferrer"
+          href={`https://njump.me/${data.nevent}`}
+        >
+          <Badge>{data.type}</Badge>
+          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="sr-only">(opens in a new tab)</span>
+        </a>
       </div>
     )
   );
 };
 
 export type PublishJobKind = 'file' | 'audio' | 'video';
-/** One publish attempt's outcome: either it never got signed/dispatched (`error`,
-    e.g. no signer) or it reached the shared publish module and got a per-relay
-    verdict back (issue #9's `PublishResult` - never discarded, so a retry can
-    target exactly the relays that failed). */
 export type PublishOutcome = { kind: PublishJobKind; result: PublishResult } | { kind: PublishJobKind; error: string };
 export type FileEventPublishState = FileEventData & { publishOutcomes?: PublishOutcome[] };
 
@@ -133,10 +127,7 @@ function statusClassName(outcome: PublishOutcome): string {
 
 const UploadPublished: React.FC<{
   fileEventsToPublish: FileEventPublishState[];
-  /** Retries exactly one file's one event kind: only its failed relays if it has a
-      PublishResult already, or a full re-sign+publish if it never got that far. */
   onRetry: (fileX: string, kind: PublishJobKind) => void;
-  /** `${fileX}:${kind}` of the outcome currently being retried, to disable its button. */
   retryingKey?: string;
 }> = ({ fileEventsToPublish, onRetry, retryingKey }) => {
   const navigate = useNavigate();
@@ -155,56 +146,60 @@ const UploadPublished: React.FC<{
     allOutcomes.length > 0 && allOutcomes.every(outcome => 'error' in outcome || outcome.result.verdict === 'failed');
 
   return (
-    <div className="flex flex-col gap-4 ">
-      <h2 className="text-lg font-semibold">{everyPublishFailed ? 'Publishing failed' : 'Publishing results'}</h2>
+    <div className="flex flex-col gap-3">
+      <h2 className="text-sm font-semibold">{everyPublishFailed ? 'Publishing failed' : 'Publishing results'}</h2>
       {allEvents.length > 0 && (
-        <div className="flex flex-col gap-4 w-full bg-muted rounded-xl p-4">
-          <div className="font-mono text-xs uppercase text-muted-foreground">Published posts</div>
-          {allEvents.map(event => (
-            <FileEvent key={event.id} event={event} />
-          ))}
+        <div className="rounded-lg border bg-card p-4">
+          <div className="mb-2 border-b pb-2 text-xs font-medium text-muted-foreground">Published posts</div>
+          <div className="divide-y">
+            {allEvents.map(event => (
+              <FileEvent key={event.id} event={event} />
+            ))}
+          </div>
         </div>
       )}
       {filesWithOutcomes.length > 0 && (
-        <div className="flex flex-col gap-3 w-full border rounded-xl bg-muted p-4">
-          <div className="font-mono text-xs uppercase text-muted-foreground">Publish status</div>
-          {filesWithOutcomes.map(fe => (
-            <div key={fe.x} className="flex flex-col gap-2 border-t pt-3 text-sm first:border-t-0 first:pt-0">
-              <div className="font-mono text-xs uppercase text-muted-foreground">
-                {fe.originalFile?.name ?? fe.title ?? fe.url[0] ?? 'Untitled file'}
+        <div className="rounded-lg border bg-card p-4">
+          <div className="mb-2 border-b pb-2 text-xs font-medium text-muted-foreground">Publish status</div>
+          <div className="divide-y">
+            {filesWithOutcomes.map(fe => (
+              <div key={fe.x} className="space-y-1.5 py-2.5 text-xs first:pt-0 last:pb-0">
+                <div className="font-mono text-[11px] text-muted-foreground">
+                  {fe.originalFile?.name ?? fe.title ?? fe.url[0] ?? 'Untitled file'}
+                </div>
+                {(fe.publishOutcomes ?? []).map(outcome => {
+                  const retryKey = `${fe.x}:${outcome.kind}`;
+                  return (
+                    <div key={retryKey} className="flex items-center justify-between gap-2">
+                      <span className={`break-words ${statusClassName(outcome)}`}>
+                        {KIND_LABEL[outcome.kind]}: {outcomeStatusLabel(outcome)}
+                      </span>
+                      {isRetryable(outcome) && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={retryingKey === retryKey}
+                          onClick={() => onRetry(fe.x, outcome.kind)}
+                        >
+                          {retryingKey === retryKey ? (
+                            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <RotateCw className="h-3 w-3" aria-hidden="true" />
+                          )}
+                          Retry
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-              {(fe.publishOutcomes ?? []).map(outcome => {
-                const retryKey = `${fe.x}:${outcome.kind}`;
-                return (
-                  <div key={retryKey} className="flex items-center justify-between gap-2">
-                    <span className={`break-words ${statusClassName(outcome)}`}>
-                      {KIND_LABEL[outcome.kind]}: {outcomeStatusLabel(outcome)}
-                    </span>
-                    {isRetryable(outcome) && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={retryingKey === retryKey}
-                        onClick={() => onRetry(fe.x, outcome.kind)}
-                      >
-                        {retryingKey === retryKey ? (
-                          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <RotateCw className="h-3 w-3" aria-hidden="true" />
-                        )}
-                        Retry
-                      </Button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
-      <div className="bg-muted rounded-xl p-4 gap-4 flex flex-row flex-wrap justify-center">
+      <div className="flex justify-end border-t pt-3">
         <Button
-          className="w-full max-w-40 sm:w-40"
+          size="sm"
           onClick={() => {
             navigate('/browse');
           }}

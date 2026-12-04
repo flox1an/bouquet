@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Loader2, AlertTriangle } from 'lucide-react';
+import { Loader2, AlertTriangle, KeyRound, QrCode, Puzzle, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
@@ -10,11 +10,11 @@ import { QRCodeLogin } from './QRCodeLogin';
 
 type LoginMethod = 'extension' | 'qr' | 'bunker' | 'nsec';
 
-const tabs: { id: LoginMethod; label: string }[] = [
-  { id: 'extension', label: 'Extension' },
-  { id: 'qr', label: 'QR code' },
-  { id: 'bunker', label: 'Signer' },
-  { id: 'nsec', label: 'Key' },
+const tabs: { id: LoginMethod; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'extension', label: 'Extension', icon: Puzzle },
+  { id: 'qr', label: 'QR code', icon: QrCode },
+  { id: 'bunker', label: 'Signer', icon: ShieldCheck },
+  { id: 'nsec', label: 'Key', icon: KeyRound },
 ];
 
 const Login: React.FC = () => {
@@ -38,9 +38,11 @@ const Login: React.FC = () => {
       await fn();
       setAutoLogin(auto);
     } catch (err) {
-      setError(what === 'browser extension' && err instanceof ExtensionMissingError
-        ? 'No browser extension found. Install Alby, nos2x, or another Nostr signer extension.'
-        : `Couldn't log in with ${what}: ${err instanceof Error ? err.message : 'unknown error'}`);
+      setError(
+        what === 'browser extension' && err instanceof ExtensionMissingError
+          ? 'No browser extension found. Install Alby, nos2x, or another Nostr signer extension.'
+          : `Couldn't log in with ${what}: ${err instanceof Error ? err.message : 'unknown error'}`
+      );
     } finally {
       setLoading(false);
     }
@@ -66,68 +68,75 @@ const Login: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col justify-center items-center h-[80vh] gap-4">
-      <img src="/bouquet.png" alt="" className="w-28" />
-      <h1 className="text-4xl font-bold">bouquet</h1>
-      <h2 className="text-xl text-muted-foreground">organize assets your way</h2>
+    <div className="mx-auto flex min-h-[75vh] w-full max-w-sm flex-col items-center justify-center py-8">
+      <div className="mb-5 flex flex-col items-center text-center">
+        <img src="/bouquet.png" alt="" className="mb-3 h-12 w-12 rounded-lg" />
+        <h1 className="text-xl font-semibold tracking-tight">Bouquet</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Manage your media across Blossom and NIP-96 servers.
+        </p>
+      </div>
 
-      <Card className="w-full max-w-96 mt-8">
-        <CardContent className="pt-6">
-          <div role="tablist" aria-label="Login method" className="flex rounded-lg bg-muted p-1 mb-4">
-            {tabs.map((tab, i) => (
-              <button
-                key={tab.id}
-                id={`login-tab-${tab.id}`}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === tab.id}
-                aria-controls="login-tabpanel"
-                tabIndex={activeTab === tab.id ? 0 : -1}
-                className={cn(
-                  'flex-1 rounded-md px-2 py-1.5 text-sm font-medium transition-colors',
-                  activeTab === tab.id ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground'
-                )}
-                onClick={() => selectTab(tab.id)}
-                onKeyDown={e => onTabKeyDown(e, i)}
-              >
-                {tab.label}
-              </button>
-            ))}
+      <Card className="w-full">
+        <CardContent className="p-4">
+          <div role="tablist" aria-label="Login method" className="mb-4 grid grid-cols-4 gap-1 rounded-md bg-muted p-1">
+            {tabs.map((tab, i) => {
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  id={`login-tab-${tab.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tab.id}
+                  aria-controls="login-tabpanel"
+                  tabIndex={activeTab === tab.id ? 0 : -1}
+                  className={cn(
+                    'flex items-center justify-center gap-1 rounded px-1.5 py-1.5 text-[13px] font-medium transition-colors',
+                    activeTab === tab.id
+                      ? 'bg-card text-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                  onClick={() => selectTab(tab.id)}
+                  onKeyDown={e => onTabKeyDown(e, i)}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {error && (
             <div
               role="alert"
-              className="flex items-center gap-2 p-3 mb-4 rounded-lg bg-destructive/10 text-destructive text-sm"
+              className="mb-3 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
             >
-              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>{error}</span>
             </div>
           )}
 
-          <div id="login-tabpanel" role="tabpanel" aria-labelledby={`login-tab-${activeTab}`} className="space-y-4">
+          <div id="login-tabpanel" role="tabpanel" aria-labelledby={`login-tab-${activeTab}`} className="space-y-3">
             {activeTab === 'extension' && (
               <>
-                <p className="text-sm text-muted-foreground">
-                  Log in using a browser extension like Alby, nos2x, or Nostr Connect.
-                  <span className="mt-1 block text-xs">Uses NIP-07.</span>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  Sign in with a NIP-07 browser extension such as Alby, nos2x, or Nostr Connect.
                 </p>
                 <Button className="w-full" onClick={handleExtensionLogin} disabled={loading}>
-                  {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+                  {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
                   Log in with browser extension
                 </Button>
               </>
             )}
 
-            {activeTab === 'qr' && (
-              <QRCodeLogin onLogin={handleQrLogin} onError={handleQrError} />
-            )}
+            {activeTab === 'qr' && <QRCodeLogin onLogin={handleQrLogin} onError={handleQrError} />}
 
             {activeTab === 'bunker' && (
               <>
-                <p className="text-sm text-muted-foreground">
-                  Paste the bunker:// connection string from your remote signer app.
-                  <span className="mt-1 block text-xs">Uses NIP-46.</span>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Paste the <code className="font-mono text-foreground">bunker://</code> connection string from your
+                  NIP-46 remote signer.
                 </p>
                 <Input
                   type="text"
@@ -136,14 +145,13 @@ const Login: React.FC = () => {
                   value={bunkerUri}
                   onChange={e => setBunkerUri(e.target.value)}
                   onKeyDown={e => {
-                    // Pressing Enter after pasting a connection string is the whole
-                    // interaction; without this the field silently swallows it.
                     if (e.key === 'Enter' && !loading && bunkerUri.trim()) void handleBunkerLogin();
                   }}
                   disabled={loading}
+                  className="font-mono text-xs"
                 />
                 <Button className="w-full" onClick={handleBunkerLogin} disabled={loading || !bunkerUri.trim()}>
-                  {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+                  {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
                   Log in with remote signer
                 </Button>
               </>
@@ -162,13 +170,14 @@ const Login: React.FC = () => {
                     if (e.key === 'Enter' && !loading && nsecKey.trim()) void handleNsecLogin();
                   }}
                   disabled={loading}
+                  className="font-mono text-xs"
                 />
-                <p id="nsec-hint" className="text-sm text-muted-foreground">
-                  Kept in memory only – you'll need to enter it again next session. A browser extension or remote
-                  signer is safer.
+                <p id="nsec-hint" className="text-xs leading-relaxed text-muted-foreground">
+                  Kept in memory only — you'll need to enter it again next session. A browser extension or remote signer
+                  is safer.
                 </p>
                 <Button className="w-full" onClick={handleNsecLogin} disabled={loading || !nsecKey.trim()}>
-                  {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+                  {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
                   Log in with private key
                 </Button>
               </>

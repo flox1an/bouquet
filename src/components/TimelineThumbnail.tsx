@@ -142,6 +142,34 @@ function sourcesFor(item: ThumbnailItem, knownServersFor: KnownServersFor): Thum
 
 const NO_KNOWN_SERVERS: KnownServersFor = () => [];
 
+function AudioPlaceholder({ fill }: { fill: boolean }) {
+  return (
+    <div
+      className="relative flex h-full w-full items-center justify-center overflow-hidden bg-gradient-to-br from-primary/15 via-muted to-secondary"
+      aria-label="Audio cover placeholder"
+    >
+      {/* Subtle geometric vinyl/groove rings */}
+      <svg
+        viewBox="0 0 120 120"
+        fill="none"
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-35"
+        aria-hidden="true"
+      >
+        <circle cx="60" cy="60" r="46" className="stroke-primary/40" strokeWidth="1" />
+        <circle cx="60" cy="60" r="35" className="stroke-foreground/20" strokeWidth="1" />
+        <circle cx="60" cy="60" r="24" className="stroke-primary/30" strokeWidth="1" />
+      </svg>
+      <div
+        className={`relative flex items-center justify-center rounded-full border border-primary/25 bg-card/80 text-primary ${
+          fill ? 'h-12 w-12' : 'h-8 w-8'
+        }`}
+      >
+        <Music2 className={fill ? 'h-5 w-5' : 'h-4 w-4'} aria-hidden="true" />
+      </div>
+    </div>
+  );
+}
+
 export function TimelineThumbnail({
   item,
   knownServersFor = NO_KNOWN_SERVERS,
@@ -163,8 +191,6 @@ export function TimelineThumbnail({
   const sourcesKey = sources.map(source => source.url).join('|');
   const [sourceIndex, setSourceIndex] = useState(0);
   const source = sources[sourceIndex];
-  // A coverless audio file reads as broken under the generic "unavailable" icon.
-  const PlaceholderIcon = item.displayType === 'audio' ? Music2 : ImageOff;
 
   useEffect(() => {
     setSourceIndex(0);
@@ -189,8 +215,10 @@ export function TimelineThumbnail({
             loading="lazy"
             onError={() => setSourceIndex(index => index + 1)}
           />
+        ) : item.displayType === 'audio' ? (
+          <AudioPlaceholder fill={false} />
         ) : (
-          <PlaceholderIcon className="h-6 w-6 text-muted-foreground/50" aria-label="Thumbnail unavailable" />
+          <ImageOff className="h-6 w-6 text-muted-foreground/50" aria-label="Thumbnail unavailable" />
         )}
       </div>
     );
@@ -220,8 +248,10 @@ export function TimelineThumbnail({
           loading="lazy"
           onError={() => setSourceIndex(index => index + 1)}
         />
+      ) : item.displayType === 'audio' ? (
+        <AudioPlaceholder fill />
       ) : (
-        <PlaceholderIcon className="h-6 w-6 text-muted-foreground/50" aria-label="Thumbnail unavailable" />
+        <ImageOff className="h-6 w-6 text-muted-foreground/50" aria-label="Thumbnail unavailable" />
       )}
     </div>
   );

@@ -15,33 +15,73 @@ const REFRESH_DEBOUNCE_MS = 500;
 
 type RefreshState = 'idle' | 'projecting' | 'complete' | 'failed';
 
+/** In-memory timeline cache per pubkey so navigating Browse -> Detail -> Browse
+    renders immediately without flashing "Building your media list…" while the
+    worker silently refreshes in the background. */
+const timelineCache = new Map<string, TimelineItem[]>();
+
+export function clearCatalogRefreshCache() {
+  timelineCache.clear();
+}
+
 export function useCatalogRefresh(pubkey: string | undefined) {
-  const [items, setItems] = useState<TimelineItem[]>([]);
-  const [state, setState] = useState<RefreshState>('idle');
+  const cachedItems = pubkey ? timelineCache.get(pubkey) : undefined;
+  const [items, setItemsState] = useState<TimelineItem[]>(() => cachedItems ?? []);
+  const [state, setState] = useState<RefreshState>(() => (cachedItems ? 'complete' : 'idle'));
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [version, setVersion] = useState(0);
 
+  const setItems = useCallback(
+    (next: TimelineItem[] | ((current: TimelineItem[]) => TimelineItem[])) => {
+      setItemsState(current => {
+        const resolved = typeof next === 'function' ? next(current) : next;
+        if (pubkey) timelineCache.set(pubkey, resolved);
+        return resolved;
+      });
+    },
+    [pubkey]
+  );
+
   useEffect(() => {
     if (!pubkey) {
-      setItems([]);
+      setItemsState([]);
       setState('idle');
       return;
+    }
+
+    const warm = timelineCache.get(pubkey);
+    if (warm) {
+      setItemsState(warm);
+      setState('complete');
+    } else {
+      setItemsState([]);
+      setState('idle');
     }
 
     let active = true;
     const catalog = getCatalogClient();
 
+    // Immediate read populates cold mounts fast and silently reconciles warm
+    // mounts (e.g. after returning from a Detail page where an item was edited
+    // or deleted) without clearing the visible list.
     void catalog
       .queryCatalogTimeline(pubkey)
-      .then(cached => {
-        if (!active || cached.length === 0) return;
-        setItems(cached);
+      .then(projected => {
+        if (!active) return;
+        timelineCache.set(pubkey, projected);
+        setItemsState(projected);
+        setError(undefined);
         setState('complete');
+        setVersion(current => current + 1);
       })
-      .catch(() => {
-        // The full projection below is the real source; a failed cache read only
-        // costs a slower first paint, so it must not surface as an error.
+      .catch(queryError => {
+        if (!active) return;
+        // On a cold mount, let the debounced projection surface any persistent
+        // error; on a warm mount, keep showing the cached list.
+        if (!warm) {
+          setError(queryError instanceof Error ? queryError.message : String(queryError));
+        }
       });
 
     let timer: number | undefined;
@@ -61,7 +101,8 @@ export function useCatalogRefresh(pubkey: string | undefined) {
           .queryCatalogTimeline(pubkey)
           .then(projected => {
             if (!active) return;
-            setItems(projected);
+            timelineCache.set(pubkey, projected);
+            setItemsState(projected);
             setError(undefined);
             setState('complete');
             setVersion(current => current + 1);
@@ -81,7 +122,10 @@ export function useCatalogRefresh(pubkey: string | undefined) {
       }, REFRESH_DEBOUNCE_MS);
     };
 
-    runProjection();
+    // Only schedule the fallback projection timer on cold mounts; warm mounts
+    // already ran an immediate background refresh above and react to live
+    // catalog-change events below.
+    if (!warm) runProjection();
     window.addEventListener('bouquet-catalog-changed', runProjection);
 
     return () => {

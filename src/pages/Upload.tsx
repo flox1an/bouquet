@@ -426,65 +426,72 @@ function Upload() {
   const publishCount = count('file') + audioCount + count('video');
 
   return (
-    <div className="mx-auto flex w-full max-w-[80em] flex-col gap-4 py-1">
-      <PageHeader title="Upload" description="Store files on your servers, then optionally publish them as posts." />
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 pb-6">
+      <PageHeader
+        title="Upload"
+        description="Store files on your servers, then optionally publish them as posts."
+        actions={
+          !serversLoading && servers && servers.length > 0 ? (
+            <Steps
+              steps={[
+                { label: 'Choose files' },
+                { label: 'Upload' },
+                { label: 'Describe' },
+                { label: 'Publish' },
+              ]}
+              currentStep={uploadStep}
+            />
+          ) : undefined
+        }
+      />
       {!serversLoading && (!servers || servers.length == 0) ? (
         <UploadOnboarding />
       ) : (
         <>
-          <Steps
-            steps={[
-              { label: 'Choose files' },
-              { label: 'Upload files' },
-              { label: 'Describe media' },
-              { label: 'Publish posts' },
-            ]}
-            currentStep={uploadStep}
-            className="-mt-0.5"
-          />
-          {uploadStep <= 1 && (
-            <div className="bg-muted rounded-xl p-4 text-muted-foreground gap-4 flex flex-col">
-              {uploadStep == 0 && (
-                <UploadFileSelection
-                  servers={servers}
-                  transfers={transfers}
-                  setTransfers={setTransfers}
-                  cleanPrivateData={cleanPrivateData}
-                  setCleanPrivateData={setCleanPrivateData}
-                  imageResize={imageResize}
-                  setImageResize={setImageResize}
-                  files={files}
-                  setFiles={setFiles}
-                  clearTransfers={clearTransfers}
-                  uploadBusy={uploadBusy}
-                  upload={upload}
-                />
-              )}
+          {uploadStep == 0 && (
+            <UploadFileSelection
+              servers={servers}
+              transfers={transfers}
+              setTransfers={setTransfers}
+              cleanPrivateData={cleanPrivateData}
+              setCleanPrivateData={setCleanPrivateData}
+              imageResize={imageResize}
+              setImageResize={setImageResize}
+              files={files}
+              setFiles={setFiles}
+              clearTransfers={clearTransfers}
+              uploadBusy={uploadBusy}
+              upload={upload}
+            />
+          )}
 
-              {uploadStep == 1 && (
-                <UploadProgress
-                  servers={servers}
-                  transfers={transfers}
-                  preparing={preparing}
-                  uploadBusy={uploadBusy}
-                  filesDone={filesProgress.done}
-                  filesTotal={filesProgress.total}
-                  cancelled={cancelled}
-                  failedCount={failedUploadTasks.length}
-                  onRetry={() => void upload(failedUploadTasks)}
-                  onCancel={() => abortRef.current?.abort()}
-                  onBack={clearTransfers}
-                />
-              )}
+          {uploadStep == 1 && (
+            <div className="rounded-lg border bg-card p-4">
+              <UploadProgress
+                servers={servers}
+                transfers={transfers}
+                preparing={preparing}
+                uploadBusy={uploadBusy}
+                filesDone={filesProgress.done}
+                filesTotal={filesProgress.total}
+                cancelled={cancelled}
+                failedCount={failedUploadTasks.length}
+                onRetry={() => void upload(failedUploadTasks)}
+                onCancel={() => abortRef.current?.abort()}
+                onBack={clearTransfers}
+              />
             </div>
           )}
+
           {uploadStep == 2 && fileEventsToPublish.length > 0 && (
-            <div className="gap-4 flex flex-col">
-              <h2 className="text-lg font-semibold">Publish posts</h2>
-              <p className="text-sm text-muted-foreground">
-                Your files are already on the servers; publishing creates posts that make them visible to other people.
-              </p>
-              <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-4">
+              <div>
+                <h2 className="text-sm font-semibold">Describe & publish posts</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Your files are already on the servers; publishing creates posts that make them visible to other people.
+                </p>
+              </div>
+              <div className="flex flex-col gap-3">
                 {fileEventsToPublish.map(fe => (
                   <FileEventEditor
                     key={fe.x}
@@ -496,18 +503,21 @@ function Upload() {
                 ))}
               </div>
               {audioCount > 0 && (
-                <div className="text-sm text-muted-foreground flex flex-row gap-2 items-center pl-4">
-                  <Info className="h-5 w-5 shrink-0" aria-hidden="true" />
-                  Audio posts are not widely supported yet. Currently they are only used by{' '}
-                  <a className="text-primary hover:underline" href="https://stemstr.app/" target="_blank" rel="noreferrer">
-                    stemstr.app<span className="sr-only"> (opens in a new tab)</span>
-                  </a>
+                <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                  <Info className="h-4 w-4 shrink-0 text-info" aria-hidden="true" />
+                  <span>
+                    Audio posts are not widely supported yet. Currently they are only used by{' '}
+                    <a className="text-primary hover:underline" href="https://stemstr.app/" target="_blank" rel="noreferrer">
+                      stemstr.app<span className="sr-only"> (opens in a new tab)</span>
+                    </a>
+                    .
+                  </span>
                 </div>
               )}
-              <div className="bg-muted rounded-xl p-4 text-muted-foreground gap-4 flex flex-row flex-wrap justify-center">
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
                 <Button
-                  variant={publishCount === 0 ? 'default' : 'secondary'}
-                  className="w-full max-w-40 sm:w-40"
+                  variant={publishCount === 0 ? 'default' : 'outline'}
+                  size="sm"
                   onClick={() => {
                     navigate('/browse');
                   }}
@@ -515,7 +525,7 @@ function Upload() {
                   Skip publishing
                 </Button>
                 {publishCount > 0 && (
-                  <Button className="w-full max-w-40 sm:w-40" disabled={uploadBusy} onClick={() => publishAll()}>
+                  <Button size="sm" disabled={uploadBusy} onClick={() => publishAll()}>
                     {uploadBusy ? 'Publishing…' : `Publish ${publishCount} ${publishCount === 1 ? 'post' : 'posts'}`}
                   </Button>
                 )}

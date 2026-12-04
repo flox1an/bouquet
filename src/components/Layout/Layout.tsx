@@ -36,16 +36,16 @@ export const Layout = () => {
   const hasAudioPlayer = !!state.currentSong;
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
       <TopNav />
       <DiagnosticsNotice />
-      <main className={`flex-1 container py-4 md:py-5 ${hasAudioPlayer ? 'pb-24' : ''}`}>
+      <main className={`container flex-1 py-4 ${hasAudioPlayer ? 'pb-24' : ''}`}>
         {user ? (
           <Suspense
             fallback={
-              <div className="flex min-h-[60vh] items-center justify-center" role="status">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                <span className="sr-only">Loading page…</span>
+              <div className="flex min-h-[50vh] items-center justify-center gap-2 text-xs text-muted-foreground" role="status">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <span>Loading…</span>
               </div>
             }
           >
@@ -56,7 +56,7 @@ export const Layout = () => {
         )}
       </main>
       {hasAudioPlayer && (
-        <div className="fixed bottom-0 left-0 right-0 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 border-t shadow-lg z-50">
+        <div className="fixed bottom-0 left-0 right-0 z-50 border-t bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85">
           <AudioPlayer />
         </div>
       )}

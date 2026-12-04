@@ -125,7 +125,16 @@ function assetTypeFromMime(mimeType: string | undefined): Asset['assetType'] {
   if (mime.startsWith('image/')) return 'image';
   if (mime.startsWith('video/') || mime === 'application/vnd.apple.mpegurl') return 'video';
   if (mime.startsWith('audio/')) return 'audio';
-  if (mime === 'application/pdf' || mime.startsWith('text/') || mime.startsWith('application/vnd.')) return 'document';
+  if (
+    mime === 'application/pdf' ||
+    mime === 'application/xml' ||
+    mime === 'application/json' ||
+    mime.endsWith('+xml') ||
+    mime.endsWith('+json') ||
+    mime.startsWith('text/') ||
+    mime.startsWith('application/vnd.')
+  )
+    return 'document';
   return 'unknown';
 }
 
@@ -176,6 +185,7 @@ const EXTENSION_MIME_TYPES: Record<string, string> = {
   txt: 'text/plain',
   md: 'text/markdown',
   html: 'text/html',
+  xml: 'application/xml',
   json: 'application/json',
   zip: 'application/zip',
 };
@@ -199,6 +209,11 @@ const FORMAT_NAMES: Record<string, string> = {
   'image/gif': 'GIF',
   'image/svg+xml': 'SVG',
   'application/pdf': 'PDF',
+  'application/xml': 'XML',
+  'text/xml': 'XML',
+  'application/json': 'JSON',
+  'text/html': 'HTML',
+  'application/zip': 'ZIP',
   'text/plain': 'Text',
   'text/vtt': 'Subtitles',
 };

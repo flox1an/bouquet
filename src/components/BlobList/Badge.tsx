@@ -16,14 +16,14 @@ const dTag = (ev: NostrEvent) => ev.tags.find(t => t[0] === 'd')?.[1];
 const nevent = (ev: NostrEvent) => nip19.neventEncode({ kind: ev.kind, id: ev.id, author: ev.pubkey, relays: [] });
 const naddr = (ev: NostrEvent) => nip19.naddrEncode({ kind: ev.kind, identifier: dTag(ev) || '', pubkey: ev.pubkey, relays: [] });
 const LINKS: Record<number, { label: string; href: (ev: NostrEvent) => string; title?: (ev: NostrEvent) => string | undefined }> = {
-  [KIND_FILE_META]: { label: 'filemeta', href: ev => `https://nostr.at/${nevent(ev)}` },
+  [KIND_FILE_META]: { label: 'filemeta', href: ev => `https://njump.me/${nevent(ev)}` },
   [KIND_BLOSSOM_DRIVE]: { label: 'drive', href: ev => `https://blossom.hzrd149.com/#/drive/${naddr(ev)}`, title: dTag },
-  [KIND_PICTURE]: { label: 'picture', href: ev => `https://nostr.at/${nevent(ev)}` },
+  [KIND_PICTURE]: { label: 'picture', href: ev => `https://njump.me/${nevent(ev)}` },
   [KIND_VIDEO_HORIZONTAL_IMMUTABLE]: { label: 'video', href: ev => `https://nostu.be/v/${nevent(ev)}` },
   [KIND_VIDEO_VERTICAL_IMMUTABLE]: { label: 'video', href: ev => `https://nostu.be/v/${nevent(ev)}` },
   [KIND_VIDEO_HORIZONTAL]: { label: 'video', href: ev => `https://nostu.be/v/${naddr(ev)}` },
   [KIND_VIDEO_VERTICAL]: { label: 'video', href: ev => `https://nostu.be/v/${naddr(ev)}` },
-  [KIND_SOCIAL_POST]: { label: 'post', href: ev => `https://nostr.at/${nevent(ev)}` },
+  [KIND_SOCIAL_POST]: { label: 'post', href: ev => `https://njump.me/${nevent(ev)}` },
 };
 
 const Badge = ({ ev }: { ev: NostrEvent }) => {

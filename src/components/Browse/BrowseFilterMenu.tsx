@@ -76,11 +76,11 @@ export function BrowseFilterMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm">
-          <Filter className="h-4 w-4" aria-hidden="true" />
+        <Button variant="outline" size="sm" className="h-8 px-2.5 text-[13px]">
+          <Filter className="h-3.5 w-3.5" aria-hidden="true" />
           Filters
           {activeCount > 0 && (
-            <span className="ml-1 rounded-full bg-primary px-1.5 text-xs text-primary-foreground">
+            <span className="ml-0.5 rounded-full bg-primary px-1.5 py-px text-[10px] font-semibold text-primary-foreground tabular-nums">
               {activeCount}
               <span className="sr-only"> active</span>
             </span>

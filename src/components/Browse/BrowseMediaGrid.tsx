@@ -157,7 +157,7 @@ export function BrowseMediaGrid({
       const settle = () => {
         const header = containerRef.current?.querySelector<HTMLElement>(`[data-month-header="${key}"]`);
         if (!header || frames++ > 8) return;
-        const delta = header.getBoundingClientRect().top - 64;
+        const delta = header.getBoundingClientRect().top - 56;
         if (Math.abs(delta) <= 1) return;
         window.scrollBy({ top: delta, behavior: 'instant' });
         requestAnimationFrame(settle);
@@ -203,10 +203,10 @@ export function BrowseMediaGrid({
               className="absolute left-0 top-0 flex w-full items-center gap-3 pt-3"
               style={{ transform: `translateY(${virtualItem.start - virtualizer.options.scrollMargin}px)` }}
             >
-              <span className="font-mono text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              <span className="text-xs font-medium text-muted-foreground">
                 {row.label}
               </span>
-              <span className="h-px flex-1 bg-border" />
+              <span className="h-px flex-1 bg-border/70" />
             </div>
           );
         }
@@ -262,7 +262,7 @@ function fileSummary(item: TimelineItem): string {
 }
 
 const OVERLAY_BADGE =
-  'pointer-events-none border border-border bg-background/85 px-1 py-px font-mono text-xs leading-4 tracking-wide';
+  'pointer-events-none rounded bg-background/85 px-1.5 py-px font-mono text-[11px] leading-4 text-foreground backdrop-blur-sm';
 
 function MediaCard({
   item,
@@ -306,7 +306,7 @@ function MediaCard({
   return (
     <article
       data-asset-id={item.assetId}
-      className="group relative aspect-square overflow-hidden bg-muted transition-transform hover:-translate-y-0.5"
+      className="group relative aspect-square overflow-hidden rounded-md border border-border/60 bg-muted transition-colors hover:border-primary/50"
     >
       <Link
         to={toFor(item.assetId)}
@@ -408,7 +408,7 @@ function MediaCard({
             disabled={!item.primaryUrl}
             onClick={() => onPlayAudio(item)}
             aria-label={`Play ${item.displayTitle}`}
-            className="pointer-events-auto absolute left-1/2 top-1/2 h-9 w-9 -translate-x-1/2 -translate-y-1/2 border border-border shadow-[2px_2px_0_hsl(var(--border))]"
+            className="pointer-events-auto absolute left-1/2 top-1/2 h-9 w-9 -translate-x-1/2 -translate-y-1/2 rounded-full border border-border bg-card/90 opacity-100 shadow-sm transition-opacity hover:bg-primary hover:text-primary-foreground focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100"
           >
             <Play className="h-4 w-4" aria-hidden="true" />
           </Button>

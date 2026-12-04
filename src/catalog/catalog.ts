@@ -44,8 +44,9 @@ const HASH_PATTERN = /^[a-f0-9]{64}$/;
 const PROJECTION_VERSION = 1;
 
 /** Bumped when the byte sniffer learns a format it used to shrug at: version 2 knows
-    fMP4 media segments (`styp`/`moof`), which is most of an HLS video. */
-const MIME_EXTRACTOR_VERSION = 2;
+    fMP4 media segments (`styp`/`moof`); version 3 adds XML, SVG, HTML, JSON, WebVTT
+    and ZIP so mislabelled `application/octet-stream` files identify cleanly. */
+const MIME_EXTRACTOR_VERSION = 3;
 
 /** Bumped when the playlist reader changes in a way that makes an earlier expansion
     wrong: version 2 reads playlists whose host omits `content-range` in full. */
@@ -1835,9 +1836,9 @@ function descriptorFromReference(reference: EventReference): BlobDescriptor {
 }
 
 /** Magic-byte sniffing for the formats a media catalog actually holds. PNG/JPEG/GIF
-    alone left every MP4, fMP4 segment, WebM and WebP typed `unknown`, which is most
-    of what a Blossom server serves as `application/octet-stream`. */
-function sniffMimeType(bytes: Uint8Array): string | undefined {
+    alone left every MP4, fMP4 segment, WebM, WebP and structured text file typed
+    `unknown`, which is most of what a Blossom server serves as `application/octet-stream`. */
+export function sniffMimeType(bytes: Uint8Array): string | undefined {
   const ascii = (start: number, end: number) => String.fromCharCode(...bytes.slice(start, end));
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)
     return 'image/png';
@@ -1872,6 +1873,41 @@ function sniffMimeType(bytes: Uint8Array): string | undefined {
   // MPEG-TS has no magic string; it is 188-byte packets each starting with 0x47.
   if (bytes.length > 188 && bytes[0] === 0x47 && bytes[188] === 0x47) return 'video/mp2t';
   if (bytes.length >= 2 && ascii(0, 2) === 'BM') return 'image/bmp';
+  if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04)
+    return 'application/zip';
+
+  // Text-based structured formats (skip optional UTF-8 BOM and leading whitespace).
+  let start = 0;
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) start = 3;
+  while (start < bytes.length && (bytes[start] === 0x20 || bytes[start] === 0x09 || bytes[start] === 0x0a || bytes[start] === 0x0d)) {
+    start += 1;
+  }
+  if (start < bytes.length) {
+    const headBytes = bytes.subarray(start, Math.min(bytes.length, start + 512));
+    // Reject obvious binary prefixes (NUL byte in the leading slice).
+    if (!headBytes.includes(0x00)) {
+      const head = String.fromCharCode(...headBytes);
+      const lower = head.toLocaleLowerCase();
+      if (lower.startsWith('<?xml')) {
+        return lower.includes('<svg') ? 'image/svg+xml' : 'application/xml';
+      }
+      if (lower.startsWith('<svg')) return 'image/svg+xml';
+      if (lower.startsWith('<!doctype html') || lower.startsWith('<html')) return 'text/html';
+      if (head.startsWith('WEBVTT')) return 'text/vtt';
+      if (head.startsWith('{') || head.startsWith('[')) {
+        const compact = head.replace(/\s+/g, '');
+        if (
+          compact.startsWith('{"') ||
+          compact.startsWith('{}') ||
+          compact.startsWith('[{') ||
+          compact.startsWith('["') ||
+          compact.startsWith('[]')
+        ) {
+          return 'application/json';
+        }
+      }
+    }
+  }
   return undefined;
 }
 

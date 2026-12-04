@@ -3,6 +3,7 @@ import { ArrowDownAZ, ArrowUpAZ, LayoutGrid, List, Loader2, RefreshCw, Search } 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { cn } from '@/lib/utils';
 import type { ServerInfo } from '../../utils/useServerInfo';
 import type { TimelineSort, TimelineSortField } from '../../catalog/catalog';
 import { SORT_FIELD_OPTIONS, TYPE_FILTERS, type TypeFilter } from './browseConstants';
@@ -44,62 +45,22 @@ export function BrowseToolbar({
   const [isRescanning, setIsRescanning] = useState(false);
 
   return (
-    <section
-      className="mb-4 border bg-card px-4 py-3 shadow-[3px_3px_0_hsl(var(--border))]"
-      aria-label="Browse toolbar"
-    >
-      <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
-        <label className="relative block min-w-0 flex-1 basis-64">
+    <section className="mb-3 space-y-2.5" aria-label="Browse toolbar">
+      {/* Top control row */}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="relative block min-w-[200px] flex-1">
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
           />
           <Input
             value={search}
             onChange={event => onSearchChange(event.target.value)}
-            placeholder="Search titles, descriptions, posts, or a file hash"
-            className="pl-9"
+            placeholder="Search titles, posts, or file hash…"
+            className="h-8 bg-card pl-8 text-sm"
             aria-label="Search your media"
           />
         </label>
-
-        <div
-          role="group"
-          aria-label="Display mode"
-          className="inline-flex shrink-0 rounded-md border bg-background p-0.5"
-        >
-          <Button
-            size="sm"
-            variant={displayMode === 'media' ? 'default' : 'ghost'}
-            onClick={() => onDisplayModeChange('media')}
-            aria-pressed={displayMode === 'media'}
-          >
-            <LayoutGrid className="h-4 w-4" aria-hidden="true" />
-            Media
-          </Button>
-          <Button
-            size="sm"
-            variant={displayMode === 'list' ? 'default' : 'ghost'}
-            onClick={() => onDisplayModeChange('list')}
-            aria-pressed={displayMode === 'list'}
-          >
-            <List className="h-4 w-4" aria-hidden="true" />
-            List
-          </Button>
-        </div>
-
-        <Select value={typeFilter} onValueChange={value => onTypeFilterChange(value as TypeFilter)}>
-          <SelectTrigger className="w-40 shrink-0" aria-label="Media type filter">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {TYPE_FILTERS.map(filter => (
-              <SelectItem key={filter.id} value={filter.id}>
-                {filter.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
 
         {displayMode === 'list' && (
           <div className="flex shrink-0 items-center gap-1">
@@ -107,12 +68,12 @@ export function BrowseToolbar({
               value={sort.field}
               onValueChange={value => onSortChange({ ...sort, field: value as TimelineSortField })}
             >
-              <SelectTrigger className="w-36" aria-label="Sort by">
+              <SelectTrigger className="h-8 w-32 text-[13px]" aria-label="Sort by">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {SORT_FIELD_OPTIONS.map(option => (
-                  <SelectItem key={option.id} value={option.id}>
+                  <SelectItem key={option.id} value={option.id} className="text-sm">
                     {option.label}
                   </SelectItem>
                 ))}
@@ -121,22 +82,27 @@ export function BrowseToolbar({
             <Button
               variant="outline"
               size="icon"
+              className="h-8 w-8"
               aria-label={sort.direction === 'asc' ? 'Sort ascending' : 'Sort descending'}
               onClick={() => onSortChange({ ...sort, direction: sort.direction === 'asc' ? 'desc' : 'asc' })}
             >
               {sort.direction === 'asc' ? (
-                <ArrowUpAZ className="h-4 w-4" aria-hidden="true" />
+                <ArrowUpAZ className="h-3.5 w-3.5" aria-hidden="true" />
               ) : (
-                <ArrowDownAZ className="h-4 w-4" aria-hidden="true" />
+                <ArrowDownAZ className="h-3.5 w-3.5" aria-hidden="true" />
               )}
             </Button>
           </div>
         )}
 
+        <div className="shrink-0">
+          <BrowseFilterMenu {...filterProps} servers={realServers} />
+        </div>
+
         <Button
           variant="outline"
           size="sm"
-          className="shrink-0"
+          className="h-8 shrink-0 px-2.5 text-[13px]"
           disabled={isRescanning}
           onClick={() => {
             setIsRescanning(true);
@@ -144,21 +110,84 @@ export function BrowseToolbar({
           }}
         >
           {isRescanning ? (
-            <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
           ) : (
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           )}
-          Refresh from servers
+          <span className="hidden sm:inline">Refresh</span>
+          <span className="sr-only">from servers</span>
         </Button>
 
-        <div className="shrink-0">
-          <BrowseFilterMenu {...filterProps} servers={realServers} />
+        <div
+          role="group"
+          aria-label="Display mode"
+          className="inline-flex h-8 shrink-0 items-center rounded-md border bg-card p-0.5"
+        >
+          <button
+            type="button"
+            onClick={() => onDisplayModeChange('media')}
+            aria-pressed={displayMode === 'media'}
+            className={cn(
+              'inline-flex h-full items-center gap-1 rounded px-2 text-[13px] font-medium transition-colors',
+              displayMode === 'media'
+                ? 'bg-primary/15 text-primary'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+          >
+            <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Media</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onDisplayModeChange('list')}
+            aria-pressed={displayMode === 'list'}
+            className={cn(
+              'inline-flex h-full items-center gap-1 rounded px-2 text-[13px] font-medium transition-colors',
+              displayMode === 'list'
+                ? 'bg-primary/15 text-primary'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+          >
+            <List className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>List</span>
+          </button>
         </div>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">
-        {matchingCount === 1 ? '1 matching item' : `${matchingCount.toLocaleString()} matching items`} ·{' '}
-        {knownCount === 1 ? '1 file indexed' : `${knownCount.toLocaleString()} files indexed`}
-      </p>
+
+      {/* Type filter pills + item count */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
+        <div
+          role="group"
+          aria-label="Media type filter"
+          className="flex flex-wrap items-center gap-1"
+        >
+          {TYPE_FILTERS.map(filter => {
+            const active = typeFilter === filter.id;
+            return (
+              <button
+                key={filter.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onTypeFilterChange(filter.id)}
+                className={cn(
+                  'rounded-md px-2.5 py-1 text-[13px] font-medium transition-colors',
+                  active
+                    ? 'bg-primary/15 text-primary'
+                    : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+                )}
+              >
+                {filter.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
+          {matchingCount === 1 ? '1 item' : `${matchingCount.toLocaleString()} items`}
+          <span className="mx-1.5 text-border">·</span>
+          {knownCount === 1 ? '1 file indexed' : `${knownCount.toLocaleString()} files indexed`}
+        </p>
+      </div>
     </section>
   );
 }

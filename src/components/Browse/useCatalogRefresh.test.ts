@@ -3,7 +3,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, renderHook } from '@testing-library/react';
-import { useCatalogRefresh } from './useCatalogRefresh';
+import { clearCatalogRefreshCache, useCatalogRefresh } from './useCatalogRefresh';
 import { act } from 'react';
 import type { TimelineItem } from './browseConstants';
 
@@ -14,6 +14,7 @@ vi.mock('../../catalog/catalogClient', () => ({
 
 afterEach(() => {
   cleanup();
+  clearCatalogRefreshCache();
   queryCatalogTimeline.mockReset();
   vi.useRealTimers();
 });
@@ -36,5 +37,33 @@ describe('useCatalogRefresh', () => {
     expect(queryCatalogTimeline).toHaveBeenCalledTimes(2);
     expect(result.current.items).toHaveLength(1);
     expect(result.current.state).toBe('complete');
+  });
+
+  it('renders cached items immediately on remount without flashing projecting', async () => {
+    queryCatalogTimeline.mockResolvedValueOnce([item('a'), item('b')]);
+    const first = renderHook(() => useCatalogRefresh('pk'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(first.result.current.items).toHaveLength(2);
+    first.unmount();
+
+    // Simulate navigating back from Detail while the background query is still pending.
+    let resolveBackground: (items: TimelineItem[]) => void = () => undefined;
+    queryCatalogTimeline.mockImplementationOnce(
+      () =>
+        new Promise<TimelineItem[]>(resolve => {
+          resolveBackground = resolve;
+        })
+    );
+    const second = renderHook(() => useCatalogRefresh('pk'));
+    expect(second.result.current.state).toBe('complete');
+    expect(second.result.current.items).toHaveLength(2);
+
+    await act(async () => {
+      resolveBackground([item('a'), item('b'), item('c')]);
+      await Promise.resolve();
+    });
+    expect(second.result.current.items).toHaveLength(3);
   });
 });

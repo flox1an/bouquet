@@ -1,5 +1,26 @@
 # Release notes
 
+## 0.2.0 — UI overhaul, content preview & instant navigation
+
+- Redesigned the interface with a compact, high-contrast workspace aesthetic,
+  warm crimson-coral brand accent, refined typography scale, and unified UI
+  primitives across Dark and Light modes.
+- Added a compact workspace top bar with SVG logo, icon navigation, live
+  server-status indicator, quick Upload button, and account profile menu.
+- Restructured Browse (compact table-style list rows, quick media-type filter
+  pills, refined media grid), Asset Detail (two-column preview + metadata
+  sidebar), Upload (two-column dropzone + file list + server/image options),
+  Copy, and Settings (tabbed sections).
+- Added a binary Hex Dump viewer and automatic XML/JSON/HTML/text preview with
+  syntax highlighting and format toggle for `application/octet-stream` and
+  unclassified files; extended catalog magic-byte sniffing to detect XML, SVG,
+  HTML, JSON, WebVTT, and ZIP.
+- Added in-memory timeline caching, session-scoped relay sync guards, and
+  two-stage virtualized scroll/filter restoration so returning from Detail to
+  Browse is instant and preserves filters and scroll position.
+- Added a geometric audio cover placeholder and hover-reveal play button on
+  audio tiles; updated external Nostr post links to `njump.me`.
+
 ## 0.1.13 — Internal simplification
 
 - Removed unused code and dependencies and consolidated repeated catalog,

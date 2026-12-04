@@ -70,6 +70,14 @@ describe('persisted view round trip', () => {
       anchorAssetId: 'asset-1',
       anchorOffset: 12,
     });
+    // Navigating back via TopNav gets a new location key, so falling back to the
+    // latest saved view preserves filters and scroll position across routes too.
+    expect(loadBrowseView('different-location-key')).toMatchObject({
+      search: 'sunset',
+      typeFilter: 'video',
+      scrollY: 421,
+    });
     sessionStorage.removeItem('bouquet:timeline:test-key');
+    sessionStorage.removeItem('bouquet:timeline:latest');
   });
 });

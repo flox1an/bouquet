@@ -30,18 +30,28 @@ export type BrowseViewState = {
 
 export const DEFAULT_SORT: TimelineSort = { field: 'date', direction: 'desc' };
 
-export function loadBrowseView(key: string): BrowseViewState | undefined {
+const LATEST_KEY_PREFIX = 'bouquet:timeline:latest';
+
+function latestKey(pubkey: string | undefined): string {
+  return pubkey ? `${LATEST_KEY_PREFIX}:${pubkey}` : LATEST_KEY_PREFIX;
+}
+
+export function loadBrowseView(key: string, pubkey?: string): BrowseViewState | undefined {
   try {
-    const value = sessionStorage.getItem(`bouquet:timeline:${key}`);
-    return value ? (JSON.parse(value) as BrowseViewState) : undefined;
+    const exact = sessionStorage.getItem(`bouquet:timeline:${key}`);
+    if (exact) return JSON.parse(exact) as BrowseViewState;
+    const latest = sessionStorage.getItem(latestKey(pubkey));
+    return latest ? (JSON.parse(latest) as BrowseViewState) : undefined;
   } catch {
     return undefined;
   }
 }
 
-export function saveBrowseViewState(key: string, view: BrowseViewState): void {
+export function saveBrowseViewState(key: string, view: BrowseViewState, pubkey?: string): void {
   try {
-    sessionStorage.setItem(`bouquet:timeline:${key}`, JSON.stringify(view));
+    const serialized = JSON.stringify(view);
+    sessionStorage.setItem(`bouquet:timeline:${key}`, serialized);
+    sessionStorage.setItem(latestKey(pubkey), serialized);
   } catch {
     // Navigation remains available when browser storage is unavailable.
   }
@@ -108,8 +118,9 @@ export function useBrowseView(input: {
   pubkey: string | undefined;
 }) {
   const { timelineLocationKey, items, ready, version, serverInfo, pubkey } = input;
-  const initialView = useRef(loadBrowseView(timelineLocationKey));
+  const initialView = useRef(loadBrowseView(timelineLocationKey, pubkey));
   const scrollRestored = useRef(false);
+  const lastScrollY = useRef(initialView.current?.scrollY ?? 0);
 
   const [displayMode, setDisplayMode] = useState<BrowseDisplayMode>(() => initialView.current?.displayMode ?? 'media');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>(() => initialView.current?.typeFilter ?? 'all');
@@ -145,6 +156,18 @@ export function useBrowseView(input: {
 
   const selectedServer = selectedServerName ? serverInfo[selectedServerName] : undefined;
   const serverId = selectedServer && !selectedServer.virtual ? normalizeServerUrl(selectedServer.url) : undefined;
+
+  // Track the user's current scroll position so navigating away via TopNav or
+  // browser controls preserves where they were even without clicking an item.
+  useEffect(() => {
+    const onScroll = () => {
+      if (scrollRestored.current || !initialView.current) {
+        lastScrollY.current = window.scrollY;
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   // Server membership changes only when the catalog changes; the refresh loop's
   // `version` is that signal, so these lookups never re-run on an unrelated
@@ -234,48 +257,143 @@ export function useBrowseView(input: {
     [items, filters, displayMode, serverId, serverAssetIds, hashMatchAssetIds]
   );
 
-  // Anchor and scroll restoration runs once per visit, after the first complete
-  // projection gives the DOM something to anchor against.
+  // Keep the latest view state snapshot in a ref so unmount saves it without
+  // re-registering cleanup on every filter keystroke.
+  const latestSnapshotRef = useRef<BrowseViewState>({
+    availabilityFilter,
+    descriptiveOnly,
+    displayMode,
+    eventOnly,
+    groupDuplicates,
+    unlinkedOnly,
+    scrollY: lastScrollY.current,
+    search,
+    selectedServerName,
+    sort,
+    typeFilter,
+  });
+  latestSnapshotRef.current = {
+    availabilityFilter,
+    descriptiveOnly,
+    displayMode,
+    eventOnly,
+    groupDuplicates,
+    unlinkedOnly,
+    scrollY: lastScrollY.current,
+    search,
+    selectedServerName,
+    sort,
+    typeFilter,
+  };
+
+  // Persist filter changes immediately so returning via TopNav or reload keeps them.
+  useEffect(() => {
+    if (!scrollRestored.current && initialView.current) return;
+    saveBrowseViewState(timelineLocationKey, latestSnapshotRef.current, pubkey);
+  }, [timelineLocationKey, pubkey, filters, displayMode]);
+
+  // Persist final scroll position when leaving Browse.
+  const explicitSaveRef = useRef(false);
+  useEffect(() => {
+    return () => {
+      if (explicitSaveRef.current) return;
+      saveBrowseViewState(
+        timelineLocationKey,
+        { ...latestSnapshotRef.current, scrollY: lastScrollY.current },
+        pubkey
+      );
+    };
+  }, [timelineLocationKey, pubkey]);
+
+  // Wait for async filter lookups (server/hash) before restoring scroll, otherwise
+  // the list is temporarily empty and window.scrollTo gets clamped to 0.
+  const lookupsReady =
+    (!serverId || serverAssetIds !== undefined || lookupError !== undefined) &&
+    (hashTerms.length === 0 || hashMatchAssetIds !== undefined || lookupError !== undefined);
+
+  // Two-stage virtualized scroll restoration:
+  // 1) Jump to the saved scrollY so the virtualizer mounts the rows around it.
+  // 2) Once those rows are mounted, fine-tune against the clicked anchor item
+  //    so the exact card/row lands at the same viewport offset.
   useEffect(() => {
     const view = initialView.current;
-    if (!view || scrollRestored.current || !ready) return;
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const anchor = view.anchorAssetId
-          ? [...document.querySelectorAll<HTMLElement>('[data-asset-id]')].find(
-              element => element.dataset.assetId === view.anchorAssetId
-            )
-          : undefined;
-        const top =
-          anchor && view.anchorOffset !== undefined
-            ? window.scrollY + anchor.getBoundingClientRect().top - view.anchorOffset
-            : view.scrollY;
-        window.scrollTo({ top, behavior: 'auto' });
-        scrollRestored.current = true;
-      });
+    if (!view || scrollRestored.current || !ready || !lookupsReady) return;
+    if (filteredItems.length === 0) {
+      scrollRestored.current = true;
+      return;
+    }
+
+    let cancelled = false;
+    const targetScrollY = view.scrollY;
+    const raf1 = requestAnimationFrame(() => {
+      if (cancelled) return;
+      if (targetScrollY > 0) {
+        window.scrollTo({ top: targetScrollY, behavior: 'instant' });
+      }
+      let frames = 0;
+      const settleAnchor = () => {
+        if (cancelled) return;
+        if (view.anchorAssetId && view.anchorOffset !== undefined) {
+          const anchor = [...document.querySelectorAll<HTMLElement>('[data-asset-id]')].find(
+            element => element.dataset.assetId === view.anchorAssetId
+          );
+          if (anchor) {
+            const delta = anchor.getBoundingClientRect().top - view.anchorOffset;
+            if (Math.abs(delta) > 1) {
+              window.scrollBy({ top: delta, behavior: 'instant' });
+            }
+            lastScrollY.current = window.scrollY;
+            scrollRestored.current = true;
+            return;
+          }
+        }
+        if (frames++ < 6) {
+          // Re-apply targetScrollY in case virtualizer height was still settling.
+          if (targetScrollY > 0 && Math.abs(window.scrollY - targetScrollY) > 4) {
+            window.scrollTo({ top: targetScrollY, behavior: 'instant' });
+          }
+          requestAnimationFrame(settleAnchor);
+        } else {
+          lastScrollY.current = window.scrollY;
+          scrollRestored.current = true;
+        }
+      };
+      requestAnimationFrame(settleAnchor);
     });
-  }, [ready]);
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf1);
+    };
+  }, [ready, lookupsReady, filteredItems.length]);
 
   const saveBrowseView = useCallback(
     (anchorAssetId?: string, anchorOffset?: number) => {
-      saveBrowseViewState(timelineLocationKey, {
-        anchorAssetId,
-        anchorOffset,
-        availabilityFilter,
-        descriptiveOnly,
-        displayMode,
-        eventOnly,
-        groupDuplicates,
-        unlinkedOnly,
-        scrollY: window.scrollY,
-        search,
-        selectedServerName,
-        sort,
-        typeFilter,
-      });
+      explicitSaveRef.current = true;
+      lastScrollY.current = window.scrollY;
+      saveBrowseViewState(
+        timelineLocationKey,
+        {
+          anchorAssetId,
+          anchorOffset,
+          availabilityFilter,
+          descriptiveOnly,
+          displayMode,
+          eventOnly,
+          groupDuplicates,
+          unlinkedOnly,
+          scrollY: window.scrollY,
+          search,
+          selectedServerName,
+          sort,
+          typeFilter,
+        },
+        pubkey
+      );
     },
     [
       timelineLocationKey,
+      pubkey,
       availabilityFilter,
       descriptiveOnly,
       displayMode,

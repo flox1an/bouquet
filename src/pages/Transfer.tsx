@@ -69,16 +69,16 @@ const missingOn = (source: BlobDescriptor[], target: BlobDescriptor[] = []) => {
 const SyncMeter = ({ label, value, max }: { label: string; value: number; max: number }) => {
   const percent = getPercent(value, max);
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-3 text-sm">
-        <span className="font-medium">{label}</span>
-        <span className="whitespace-nowrap tabular-nums text-muted-foreground">
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-3 text-xs">
+        <span className="font-medium text-foreground">{label}</span>
+        <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
           {formatFileSize(value)} / {formatFileSize(max)}
         </span>
       </div>
-      <div className="flex items-center gap-3">
-        <Progress value={percent} className="h-2" />
-        <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">{percent}%</span>
+      <div className="flex items-center gap-2.5">
+        <Progress value={percent} className="h-1.5" />
+        <span className="w-9 text-right font-mono text-[11px] tabular-nums text-muted-foreground">{percent}%</span>
       </div>
     </div>
   );
@@ -86,8 +86,8 @@ const SyncMeter = ({ label, value, max }: { label: string; value: number; max: n
 
 const SyncStat = ({ label, value }: { label: string; value: string | number }) => (
   <div className="rounded-md border bg-muted/30 px-3 py-2">
-    <div className="text-xs font-medium uppercase text-muted-foreground">{label}</div>
-    <div className="mt-1 text-lg font-semibold tabular-nums">{value}</div>
+    <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
+    <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-foreground">{value}</div>
   </div>
 );
 
@@ -325,24 +325,26 @@ export const Transfer = () => {
   const hasStaleSource = Boolean(transferSource && !serverInfo[transferSource]);
 
   return (
-    <div className="mx-auto flex w-full max-w-[80em] flex-col gap-4 py-1">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 pb-6">
       <PageHeader
         title="Copy between servers"
         description="Copy every file that is missing on one server from another. To copy only selected items, use Copy in Browse."
+        actions={transferSteps}
       />
-      <div className="-mt-0.5">{transferSteps}</div>
 
       {!hasConfiguredServers ? (
-        <Card className="shadow-sm">
-          <CardContent className="flex min-h-40 flex-col items-center justify-center gap-3 p-8 text-center">
-            <AlertTriangle className="h-7 w-7" aria-hidden="true" />
+        <Card>
+          <CardContent className="flex min-h-36 flex-col items-center justify-center gap-3 p-6 text-center">
+            <AlertTriangle className="h-6 w-6 text-warning" aria-hidden="true" />
             <div>
-              <p className="font-semibold">No media servers configured yet</p>
-              <p className="mt-1 text-sm text-muted-foreground">
+              <p className="text-sm font-semibold">No media servers configured yet</p>
+              <p className="mt-1 text-xs text-muted-foreground">
                 Copying needs at least two Blossom servers: one to copy from and one to copy to.
               </p>
             </div>
-            <Button onClick={() => setIsServerListDialogOpen(true)}>Manage servers</Button>
+            <Button size="sm" onClick={() => setIsServerListDialogOpen(true)}>
+              Manage servers
+            </Button>
           </CardContent>
         </Card>
       ) : (
@@ -356,14 +358,14 @@ export const Transfer = () => {
               </AlertDescription>
             </Alert>
           )}
-          <div className="grid gap-4 lg:grid-cols-[1fr_1fr_auto]">
-            <Card className="shadow-sm">
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <ArrowUpSquare className="h-4 w-4" aria-hidden="true" />
+          <div className="grid gap-3 lg:grid-cols-[1fr_1fr_auto]">
+            <Card>
+              <CardHeader className="pb-2.5">
+                <CardTitle className="flex items-center gap-1.5 text-sm font-semibold">
+                  <ArrowUpSquare className="h-4 w-4 text-primary" aria-hidden="true" />
                   Source server
                 </CardTitle>
-                <CardDescription className="truncate">
+                <CardDescription className="truncate font-mono text-[11px]">
                   {transferSource ? serverInfo[transferSource]?.url : 'Choose a source server'}
                 </CardDescription>
               </CardHeader>
@@ -378,13 +380,13 @@ export const Transfer = () => {
               </CardContent>
             </Card>
 
-            <Card className="shadow-sm">
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <ArrowDownSquare className="h-4 w-4" aria-hidden="true" />
+            <Card>
+              <CardHeader className="pb-2.5">
+                <CardTitle className="flex items-center gap-1.5 text-sm font-semibold">
+                  <ArrowDownSquare className="h-4 w-4 text-info" aria-hidden="true" />
                   Target server
                 </CardTitle>
-                <CardDescription className="truncate">
+                <CardDescription className="truncate font-mono text-[11px]">
                   {transferTarget ? serverInfo[transferTarget]?.url : 'Choose a target server'}
                 </CardDescription>
               </CardHeader>
@@ -398,9 +400,9 @@ export const Transfer = () => {
                   getPreviewText={getTransferPreview}
                 />
                 {!hasValidTarget && (
-                  <div className="mt-3 border-t pt-3 text-sm text-muted-foreground">
+                  <div className="mt-2.5 border-t pt-2.5 text-xs text-muted-foreground">
                     Copying needs a second Blossom server to copy to.{' '}
-                    <Button variant="link" className="h-auto p-0" onClick={() => setIsServerListDialogOpen(true)}>
+                    <Button variant="link" className="h-auto p-0 text-xs" onClick={() => setIsServerListDialogOpen(true)}>
                       Manage servers
                     </Button>
                   </div>
@@ -410,7 +412,7 @@ export const Transfer = () => {
 
             <div className="flex items-start justify-end">
               {transferSource && !abortController && (
-                <Button variant="ghost" size="sm" aria-label="Close" onClick={() => closeTransferMode()}>
+                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Close" onClick={() => closeTransferMode()}>
                   <X className="h-4 w-4" aria-hidden="true" />
                 </Button>
               )}
@@ -421,14 +423,14 @@ export const Transfer = () => {
 
       {transferTarget && transferJobs && transferJobs.length > 0 ? (
         <>
-          <Card className="shadow-sm">
-            <CardHeader className="gap-3 pb-4 md:flex-row md:items-start md:justify-between md:space-y-0">
+          <Card>
+            <CardHeader className="gap-3 pb-3 md:flex-row md:items-center md:justify-between md:space-y-0">
               <div>
-                <CardTitle className="flex items-center gap-2 text-base">
+                <CardTitle className="flex items-center gap-1.5 text-sm">
                   {started && !isTransferComplete ? (
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" aria-hidden="true" />
                   ) : (
-                    <ArrowUpSquare className="h-4 w-4" aria-hidden="true" />
+                    <ArrowUpSquare className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                   )}
                   Summary
                 </CardTitle>
@@ -442,35 +444,36 @@ export const Transfer = () => {
                   <Badge variant="outline">Server can&apos;t copy directly; uploading instead</Badge>
                 )}
                 {isTransferComplete && transferStatus.error === 0 && (
-                  <Badge variant="secondary" className="gap-1">
-                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Badge variant="success" className="gap-1">
+                    <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                     Complete
                   </Badge>
                 )}
                 {!started ? (
                   <Button
+                    size="sm"
                     onClick={() => transferSource && performTransfer(transferSource, transferTarget, transferJobs)}
                   >
-                    <ArrowUpSquare className="mr-1 h-4 w-4" aria-hidden="true" />
+                    <ArrowUpSquare className="h-3.5 w-3.5" aria-hidden="true" />
                     Start copying
                   </Button>
                 ) : (
-                  <Button variant="outline" onClick={cancelTransfer} disabled={!abortController}>
+                  <Button variant="outline" size="sm" onClick={cancelTransfer} disabled={!abortController}>
                     Cancel
                   </Button>
                 )}
               </div>
             </CardHeader>
 
-            <CardContent className="space-y-6">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <CardContent className="space-y-4">
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                 <SyncStat label="Total" value={transferJobs.length} />
                 <SyncStat label="Completed" value={transferStatus.done} />
                 <SyncStat label="Pending" value={transferStatus.pending} />
                 <SyncStat label="Failed" value={transferStatus.error} />
               </div>
 
-              <div className="grid gap-5 lg:grid-cols-2">
+              <div className="grid gap-4 lg:grid-cols-2">
                 <SyncMeter label="Downloaded" value={transferStatus.downloaded} max={transferStatus.fullSize} />
                 <SyncMeter label="Uploaded" value={transferStatus.uploaded} max={transferStatus.fullSize} />
               </div>
@@ -534,8 +537,8 @@ export const Transfer = () => {
           {!started && <BlobList blobs={transferJobs} />}
         </>
       ) : (
-        <Card className="shadow-sm">
-          <CardContent className="flex min-h-40 items-center justify-center p-8 text-center text-sm text-muted-foreground">
+        <Card>
+          <CardContent className="flex min-h-32 items-center justify-center p-6 text-center text-sm text-muted-foreground">
             {transferTarget && inventoryStatus === 'loading' ? (
               <div className="flex items-center gap-2">
                 <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
