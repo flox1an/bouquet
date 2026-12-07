@@ -15,18 +15,50 @@ npm produced builds; resolved versions still come from the lockfile.
 To refresh it on the build platform yourself:
 `docker run --rm -v "$PWD:/app" -w /app node:24-alpine npm install --package-lock-only --ignore-scripts`.
 
-### Deploying your application to the cloud
+### Deployment with Forgejo and Coolify
 
-First, build your image, e.g.: `docker build -t bouquet .`.
-If your cloud uses a different CPU architecture than your development
-machine (e.g., you are on a Mac M1 and your cloud provider is amd64),
-you'll want to build the image for that platform, e.g.:
-`docker build --platform=linux/amd64 -t bouquet .`.
+There are two independent workflows:
 
-Then, push it to your registry, e.g. `docker push myregistry.com/bouquet`.
+- `.github/workflows/docker-publish.yml` builds and publishes to
+  `ghcr.io/flox1an/bouquet`. It does **not** trigger a Coolify deployment.
+- `.forgejo/workflows/deploy.yml` builds on `main`, publishes the commit SHA and
+  `latest` tags to the Forgejo registry, then queues a Coolify deployment.
 
-Consult Docker's [getting started](https://docs.docker.com/go/get-started-sharing/)
-docs for more detail on building and pushing.
+Enable **Actions** in the Forgejo repository's **Settings → Units → Overview**.
+This also applies to a pull mirror: having the workflow in Git does not enable
+Actions. Mirror updates depend on the configured sync interval; use
+**Synchronize Now** to fetch changes immediately.
+
+In **Settings → Actions → Secrets / Variables**, configure the following.
+Existing owner-level settings can also supply these values.
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Secret | `REGISTRY_TOKEN` | Forgejo access token with `write:package`, owned by an account allowed to publish packages for the repository owner. |
+| Secret | `COOLIFY_DEPLOY_TOKEN` | Coolify API token with deployment permission for the application's team. |
+| Variable | `COOLIFY_TAILNET_HOST` | Coolify's Tailnet hostname, without a scheme, port, or path. The workflow uses HTTP port 8000 inside the Tailnet. |
+
+Never commit tokens. The application UUID is already set as `COOLIFY_UUID` in the
+workflow; verify it identifies the intended Bouquet application in Coolify.
+
+The repository needs an available runner labelled `ubuntu-latest`, with Bash,
+Git, Node.js (for checkout), Docker CLI/daemon access, and curl. Its job environment
+must resolve and reach both the Forgejo registry and Coolify's Tailnet hostname.
+Runner registration alone does not grant Docker or Tailnet access.
+
+In Coolify, configure the application to use the Forgejo image
+`<forgejo-registry>/flox/bouquet:latest`, not the independent GHCR image or a Git
+build. Authenticate the deployment server to the private Forgejo registry with a
+package-read token. Pushing from CI does not authenticate Coolify's server.
+
+After syncing the workflow, run **Actions → deploy → Run workflow** on `main`.
+The configuration step reports missing values before building. A successful
+Coolify API request only queues the deployment: check its final status in Coolify
+and smoke-test the live site before announcing a release.
+
+References: [Forgejo Actions setup](https://forgejo.org/docs/latest/user/actions/quick-start/),
+[Coolify registry authentication](https://coolify.io/docs/applications/builds/docker-registries),
+and [Coolify deploy webhooks](https://coolify.io/docs/core/automation/deploy-webhooks).
 
 ### References
 * [Docker's Node.js guide](https://docs.docker.com/language/nodejs/)

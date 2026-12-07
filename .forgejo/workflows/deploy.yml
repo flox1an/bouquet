@@ -10,23 +10,36 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
     env:
       COOLIFY_TAILNET_HOST: ${{ vars.COOLIFY_TAILNET_HOST }}
       COOLIFY_UUID: yt3qxsjx9f6u4v61ibmyyqtq
+      REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+      COOLIFY_DEPLOY_TOKEN: ${{ secrets.COOLIFY_DEPLOY_TOKEN }}
     steps:
+      - name: Check deployment configuration
+        run: |
+          : "${REGISTRY_TOKEN:?Set the REGISTRY_TOKEN Actions secret}"
+          : "${COOLIFY_DEPLOY_TOKEN:?Set the COOLIFY_DEPLOY_TOKEN Actions secret}"
+          : "${COOLIFY_TAILNET_HOST:?Set the COOLIFY_TAILNET_HOST Actions variable}"
+          docker info > /dev/null
+
       - uses: actions/checkout@v4
 
       - name: Build und Push
         run: |
           REGISTRY="${GITHUB_SERVER_URL#https://}"
           IMAGE="$REGISTRY/${{ github.repository }}"
-          echo "${{ secrets.REGISTRY_TOKEN }}" | docker login "$REGISTRY" -u "${{ github.repository_owner }}" --password-stdin
+          printf '%s' "$REGISTRY_TOKEN" | docker login "$REGISTRY" -u "${{ github.repository_owner }}" --password-stdin
           docker build -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" .
           docker push "$IMAGE:${{ github.sha }}"
           docker push "$IMAGE:latest"
 
-      - name: Deploy
+      - name: Queue Coolify deployment
         run: |
-          curl --fail --silent --show-error -X POST \
-            -H "Authorization: Bearer ${{ secrets.COOLIFY_DEPLOY_TOKEN }}" \
+          curl --fail-with-body --silent --show-error \
+            --connect-timeout 10 --max-time 60 -X POST \
+            -H "Authorization: Bearer $COOLIFY_DEPLOY_TOKEN" \
             "http://${COOLIFY_TAILNET_HOST}:8000/api/v1/deploy?uuid=$COOLIFY_UUID"
