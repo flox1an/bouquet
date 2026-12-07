@@ -50,6 +50,8 @@ In Coolify, configure the application to use the Forgejo image
 `<forgejo-registry>/flox/bouquet:latest`, not the independent GHCR image or a Git
 build. Authenticate the deployment server to the private Forgejo registry with a
 package-read token. Pushing from CI does not authenticate Coolify's server.
+An old pinned tag can redeploy successfully while still serving an old version.
+Verify the image name and tag in Coolify, not just the deployment's success status.
 
 After syncing the workflow, run **Actions → deploy → Run workflow** on `main`.
 The configuration step reports missing values before building. A successful

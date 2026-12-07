@@ -24,16 +24,6 @@ jobs:
           : "${REGISTRY_TOKEN:?Set the REGISTRY_TOKEN Actions secret}"
           : "${COOLIFY_DEPLOY_TOKEN:?Set the COOLIFY_DEPLOY_TOKEN Actions secret}"
           : "${COOLIFY_TAILNET_HOST:?Set the COOLIFY_TAILNET_HOST Actions variable}"
-          # [DEBUG-bouquet-deploy] Inspect the target without logging credentials.
-          for endpoint in "applications/$COOLIFY_UUID" "deployments/applications/$COOLIFY_UUID?take=2"; do
-            status=$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
-              -H "Authorization: Bearer $COOLIFY_DEPLOY_TOKEN" \
-              --output "$RUNNER_TEMP/coolify-inspect.json" --write-out '%{http_code}' \
-              "http://${COOLIFY_TAILNET_HOST}:8000/api/v1/$endpoint")
-            echo "[DEBUG-bouquet-deploy] $endpoint HTTP $status"
-            jq '{uuid, name, fqdn, build_pack, docker_registry_image_name, docker_registry_image_tag, message, deployments: [.deployments[]? | {deployment_uuid, status, created_at, commit}]}' \
-              "$RUNNER_TEMP/coolify-inspect.json"
-          done
           docker info > /dev/null
 
       - uses: actions/checkout@v4
@@ -49,7 +39,7 @@ jobs:
 
       - name: Queue Coolify deployment
         run: |
-          echo "[DEBUG-bouquet-deploy] Requesting deployment for $COOLIFY_UUID"
+          echo "Queueing Coolify deployment for $COOLIFY_UUID"
           curl --fail-with-body --silent --show-error \
             --connect-timeout 10 --max-time 60 -X POST \
             -H "Authorization: Bearer $COOLIFY_DEPLOY_TOKEN" \
