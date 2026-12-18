@@ -13,3 +13,5 @@ The five canonical triage roles, each label string equal to its role name. See `
 ### Domain docs
 
 Single-context: one `CONTEXT.md` plus `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+- For repository collaboration, use ngit and follow `.agents/skills/ngit/SKILL.md`.
